@@ -22,6 +22,7 @@ import (
 	"go/parser"
 	"go/token"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -41,38 +42,56 @@ const (
 // TestdbImport is the import path of the integration database helper.
 const TestdbImport = "github.com/evcorehq/testkit/testdb"
 
-// ErrNotTestFile is returned by [LevelOf] for a file that is not a Go test file.
+// ErrNotTestFile is returned by [LevelOf] for a file that is not a Go test
+// file.
 var ErrNotTestFile = errors.New("not a Go test file")
 
-// unitForbiddenImports are the packages a unit test must not import: each
-// one reaches the network, the process, the disk or a database.
-var unitForbiddenImports = map[string]bool{
-	"net":                            true,
-	"net/http/httptest":              true,
-	"os":                             true,
-	"os/exec":                        true,
-	"io/fs":                          true,
-	"path/filepath":                  true,
-	"embed":                          true,
-	"database/sql":                   true,
-	"github.com/jackc/pgx/v5":        true,
-	"github.com/jackc/pgx/v5/stdlib": true,
+// Build tags of the test levels, and the platform go test runs on.
+const (
+	plainRun   = ""
+	unitTag    = "unit"
+	funcTag    = "functional"
+	integTag   = "integration"
+	e2eTag     = "e2e"
+	osTag      = "linux"
+	archTag    = "amd64"
+	unixTag    = "unix"
+	gcTag      = "gc"
+	goVersion  = "go1."
+	testSuffix = "_test.go"
+	moveToFunc = "move it to *_functional_test.go"
+)
+
+// unitForbiddenImport reports whether a unit test must not import path:
+// each such package reaches the network, the process, the disk or a
+// database.
+func unitForbiddenImport(path string) bool {
+	switch path {
+	case "net", "net/http/httptest", "os", "os/exec", "io/fs",
+		"path/filepath", "embed", "database/sql",
+		"github.com/jackc/pgx/v5", "github.com/jackc/pgx/v5/stdlib":
+		return true
+	default:
+		return false
+	}
 }
 
-// unitForbiddenCalls are the testing.T methods a unit test must not call.
-var unitForbiddenCalls = map[string]bool{
-	"Setenv":  true,
-	"TempDir": true,
-	"Chdir":   true,
-	// go/parser reads a directory from disk.
-	"ParseDir": true,
+// unitForbiddenCall reports whether a unit test must not call the method
+// or function name. ParseDir is go/parser reading a directory from disk.
+func unitForbiddenCall(name string) bool {
+	switch name {
+	case "Setenv", "TempDir", "Chdir", "ParseDir":
+		return true
+	default:
+		return false
+	}
 }
 
 // LevelOf returns the level a test file declares by its name.
 func LevelOf(path string) (Level, error) {
 	name := filepath.Base(path)
 	switch {
-	case !strings.HasSuffix(name, "_test.go"):
+	case !strings.HasSuffix(name, testSuffix):
 		return "", fmt.Errorf("%s: %w", path, ErrNotTestFile)
 	case name == "testmain_test.go":
 		return Shared, nil
@@ -87,15 +106,35 @@ func LevelOf(path string) (Level, error) {
 	}
 }
 
-// selection lists, for each level, whether a file of that level must build
+// selection lists, for a level, whether a file of that level must build
 // under each -tags value ("" is a plain go test run). End-to-end files live
 // in their own packages, so the other levels need not exclude the e2e tag.
-var selection = map[Level]map[string]bool{
-	Unit:        {"": true, "unit": true, "functional": false, "integration": false},
-	Functional:  {"": true, "unit": false, "functional": true, "integration": false},
-	Integration: {"": true, "unit": false, "functional": false, "integration": true},
-	EndToEnd:    {"": false, "unit": false, "functional": false, "integration": false, "e2e": true},
-	Shared:      {"": true, "unit": true, "functional": true, "integration": true},
+func selection(level Level) map[string]bool {
+	switch level {
+	case Unit:
+		return map[string]bool{
+			plainRun: true, unitTag: true, funcTag: false, integTag: false,
+		}
+	case Functional:
+		return map[string]bool{
+			plainRun: true, unitTag: false, funcTag: true, integTag: false,
+		}
+	case Integration:
+		return map[string]bool{
+			plainRun: true, unitTag: false, funcTag: false, integTag: true,
+		}
+	case EndToEnd:
+		return map[string]bool{
+			plainRun: false, unitTag: false, funcTag: false, integTag: false,
+			e2eTag: true,
+		}
+	case Shared:
+		return map[string]bool{
+			plainRun: true, unitTag: true, funcTag: true, integTag: true,
+		}
+	default:
+		return nil
+	}
 }
 
 // Check parses one test file and returns every rule it breaks. The source
@@ -108,25 +147,12 @@ func Check(path string, source []byte) ([]string, error) {
 
 	fset := token.NewFileSet()
 
-	var src any
-	if source != nil {
-		src = source
-	}
-
-	file, err := parser.ParseFile(fset, path, src, parser.ParseComments)
+	file, err := parseFile(fset, path, source)
 	if err != nil {
-		return nil, fmt.Errorf("parse %s: %w", path, err)
+		return nil, err
 	}
 
-	var problems []string
-
-	expr := buildConstraint(file)
-	for tag, want := range selection[level] {
-		if got := builds(expr, tag); got != want {
-			problems = append(problems, constraintProblem(level, tag, want))
-		}
-	}
-
+	problems := constraintProblems(level, buildConstraint(file))
 	problems = append(problems, importProblems(level, file)...)
 
 	if level == Unit {
@@ -140,21 +166,70 @@ func Check(path string, source []byte) ([]string, error) {
 	return sortedUnique(problems), nil
 }
 
+// parseFile parses source, or the file at path when source is nil.
+func parseFile(
+	fset *token.FileSet,
+	path string,
+	source []byte,
+) (*ast.File, error) {
+	var src any
+	if source != nil {
+		src = source
+	}
+
+	file, err := parser.ParseFile(fset, path, src, parser.ParseComments)
+	if err != nil {
+		return nil, fmt.Errorf("parse %s: %w", path, err)
+	}
+
+	return file, nil
+}
+
+func constraintProblems(level Level, expr constraint.Expr) []string {
+	var problems []string
+
+	for tag, want := range selection(level) {
+		if builds(expr, tag) == want {
+			continue
+		}
+
+		verb := "is built by"
+		if want {
+			verb = "is left out of"
+		}
+
+		problems = append(problems, constraintProblem(level, tag, verb))
+	}
+
+	return problems
+}
+
 func buildConstraint(file *ast.File) constraint.Expr {
 	for _, group := range file.Comments {
 		if group.Pos() >= file.Package {
 			break
 		}
 
-		for _, comment := range group.List {
-			if !constraint.IsGoBuild(comment.Text) {
-				continue
-			}
+		expr := groupConstraint(group)
+		if expr != nil {
+			return expr
+		}
+	}
 
-			expr, err := constraint.Parse(comment.Text)
-			if err == nil {
-				return expr
-			}
+	return nil
+}
+
+// groupConstraint returns the first valid //go:build line of a comment
+// group, or nil.
+func groupConstraint(group *ast.CommentGroup) constraint.Expr {
+	for _, comment := range group.List {
+		if !constraint.IsGoBuild(comment.Text) {
+			continue
+		}
+
+		expr, err := constraint.Parse(comment.Text)
+		if err == nil {
+			return expr
 		}
 	}
 
@@ -169,22 +244,24 @@ func builds(expr constraint.Expr, tag string) bool {
 	}
 
 	return expr.Eval(func(name string) bool {
-		return name == tag || name == "linux" || name == "amd64" || name == "unix" ||
-			strings.HasPrefix(name, "go1.") || name == "gc"
+		return name == tag || name == osTag || name == archTag ||
+			name == unixTag || strings.HasPrefix(name, goVersion) ||
+			name == gcTag
 	})
 }
 
-func constraintProblem(level Level, tag string, want bool) string {
+func constraintProblem(level Level, tag, verb string) string {
 	run := "plain go test"
-	if tag != "" {
+	if tag != plainRun {
 		run = "go test -tags=" + tag
 	}
 
-	if want {
-		return fmt.Sprintf("%s test file is left out of %s; fix its //go:build line", level, run)
-	}
-
-	return fmt.Sprintf("%s test file is built by %s; fix its //go:build line", level, run)
+	return fmt.Sprintf(
+		"%s test file %s %s; fix its //go:build line",
+		level,
+		verb,
+		run,
+	)
 }
 
 func importProblems(level Level, file *ast.File) []string {
@@ -196,13 +273,28 @@ func importProblems(level Level, file *ast.File) []string {
 			continue
 		}
 
-		if path == TestdbImport && (level == Unit || level == Functional) {
-			problems = append(problems, fmt.Sprintf("%s test file imports testdb; move it to *_integration_test.go", level))
-		}
+		problems = append(problems, importProblem(level, path)...)
+	}
 
-		if level == Unit && unitForbiddenImports[path] {
-			problems = append(problems, fmt.Sprintf("unit test file imports %q; move it to *_functional_test.go", path))
-		}
+	return problems
+}
+
+func importProblem(level Level, path string) []string {
+	var problems []string
+
+	if path == TestdbImport && (level == Unit || level == Functional) {
+		problems = append(problems, fmt.Sprintf(
+			"%s test file imports testdb; move it to *_integration_test.go",
+			level,
+		))
+	}
+
+	if level == Unit && unitForbiddenImport(path) {
+		problems = append(problems, fmt.Sprintf(
+			"unit test file imports %q; %s",
+			path,
+			moveToFunc,
+		))
 	}
 
 	return problems
@@ -212,20 +304,9 @@ func unitBodyProblems(fset *token.FileSet, file *ast.File) []string {
 	var problems []string
 
 	ast.Inspect(file, func(node ast.Node) bool {
-		switch node := node.(type) {
-		case *ast.FuncDecl:
-			if node.Recv != nil {
-				problems = append(problems, fmt.Sprintf(
-					"line %d: unit test file declares method %s (a test double); move it to *_functional_test.go",
-					fset.Position(node.Pos()).Line, node.Name.Name))
-			}
-		case *ast.CallExpr:
-			selector, ok := node.Fun.(*ast.SelectorExpr)
-			if ok && unitForbiddenCalls[selector.Sel.Name] {
-				problems = append(problems, fmt.Sprintf(
-					"line %d: unit test calls %s; move it to *_functional_test.go",
-					fset.Position(node.Pos()).Line, selector.Sel.Name))
-			}
+		problem := unitNodeProblem(fset, node)
+		if problem != "" {
+			problems = append(problems, problem)
 		}
 
 		return true
@@ -234,9 +315,40 @@ func unitBodyProblems(fset *token.FileSet, file *ast.File) []string {
 	return problems
 }
 
+// unitNodeProblem returns the problem of one node of a unit test file, or
+// "" when it has none.
+func unitNodeProblem(fset *token.FileSet, node ast.Node) string {
+	switch node := node.(type) {
+	case *ast.FuncDecl:
+		if node.Recv != nil {
+			return fmt.Sprintf(
+				"line %d: unit test file declares method %s "+
+					"(a test double); %s",
+				fset.Position(node.Pos()).Line,
+				node.Name.Name,
+				moveToFunc,
+			)
+		}
+	case *ast.CallExpr:
+		selector, ok := node.Fun.(*ast.SelectorExpr)
+		if ok && unitForbiddenCall(selector.Sel.Name) {
+			return fmt.Sprintf(
+				"line %d: unit test calls %s; %s",
+				fset.Position(node.Pos()).Line,
+				selector.Sel.Name,
+				moveToFunc,
+			)
+		}
+	default:
+	}
+
+	return ""
+}
+
 func sortedUnique(items []string) []string {
+	var out []string
+
 	seen := make(map[string]bool, len(items))
-	out := items[:0]
 
 	for _, item := range items {
 		if !seen[item] {
@@ -246,11 +358,7 @@ func sortedUnique(items []string) []string {
 	}
 
 	// Stable order for readable output.
-	for i := 1; i < len(out); i++ {
-		for j := i; j > 0 && out[j] < out[j-1]; j-- {
-			out[j], out[j-1] = out[j-1], out[j]
-		}
-	}
+	slices.Sort(out)
 
 	return out
 }

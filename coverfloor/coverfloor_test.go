@@ -11,7 +11,8 @@ import (
 	"github.com/evcorehq/testkit/coverfloor"
 )
 
-const output = `ok  	example.com/lib	0.01s	coverage: 93.6% of statements
+const (
+	output = `ok  	example.com/lib	0.01s	coverage: 93.6% of statements
 ok  	example.com/lib/low	0.01s	coverage: 71.0% of statements
 ok  	example.com/lib/cmd/tool	0.01s	coverage: 55.0% of statements
 ok  	example.com/lib/cmd	0.01s	coverage: 40.0% of statements
@@ -20,6 +21,17 @@ ok  	example.com/lib/empty	0.01s	coverage: [no statements]
 --- FAIL: TestX (0.00s)
 FAIL	example.com/lib/broken	0.01s	coverage: 12.5% of statements
 `
+
+	libCoverage      = 93.6
+	lowCoverage      = 71.0
+	toolCoverage     = 55.0
+	cmdCoverage      = 40.0
+	testutilCoverage = 0.0
+	brokenCoverage   = 12.5
+
+	packageFloor = 90
+	commandFloor = 50
+)
 
 func TestParse(t *testing.T) {
 	t.Parallel()
@@ -30,12 +42,15 @@ func TestParse(t *testing.T) {
 	}
 
 	want := []coverfloor.Result{
-		{Package: "example.com/lib", Coverage: 93.6},
-		{Package: "example.com/lib/low", Coverage: 71.0},
-		{Package: "example.com/lib/cmd/tool", Coverage: 55.0},
-		{Package: "example.com/lib/cmd", Coverage: 40.0},
-		{Package: "example.com/lib/internal/testutil", Coverage: 0},
-		{Package: "example.com/lib/broken", Coverage: 12.5},
+		{Package: "example.com/lib", Coverage: libCoverage},
+		{Package: "example.com/lib/low", Coverage: lowCoverage},
+		{Package: "example.com/lib/cmd/tool", Coverage: toolCoverage},
+		{Package: "example.com/lib/cmd", Coverage: cmdCoverage},
+		{
+			Package:  "example.com/lib/internal/testutil",
+			Coverage: testutilCoverage,
+		},
+		{Package: "example.com/lib/broken", Coverage: brokenCoverage},
 	}
 
 	if len(results) != len(want) {
@@ -44,7 +59,12 @@ func TestParse(t *testing.T) {
 
 	for index := range want {
 		if results[index] != want[index] {
-			t.Errorf("result %d = %v; want %v", index, results[index], want[index])
+			t.Errorf(
+				"result %d = %v; want %v",
+				index,
+				results[index],
+				want[index],
+			)
 		}
 	}
 }
@@ -52,7 +72,9 @@ func TestParse(t *testing.T) {
 func TestParseRejectsOutputWithoutCoverage(t *testing.T) {
 	t.Parallel()
 
-	_, err := coverfloor.Parse(strings.NewReader("ok  \texample.com/lib\t0.01s\n"))
+	_, err := coverfloor.Parse(
+		strings.NewReader("ok  \texample.com/lib\t0.01s\n"),
+	)
 	if !errors.Is(err, coverfloor.ErrNoCoverage) {
 		t.Fatalf("Parse error = %v; want ErrNoCoverage", err)
 	}
@@ -67,8 +89,8 @@ func TestCheck(t *testing.T) {
 	}
 
 	shortfalls := coverfloor.Check(results, coverfloor.Floors{
-		Package: 90,
-		Command: 50,
+		Package: packageFloor,
+		Command: commandFloor,
 		Skip:    regexp.MustCompile(`/internal/testutil$`),
 	})
 
@@ -83,7 +105,8 @@ func TestCheck(t *testing.T) {
 	}
 
 	for index := range want {
-		if got := shortfalls[index].String(); got != want[index] {
+		got := shortfalls[index].String()
+		if got != want[index] {
 			t.Errorf("shortfall %d = %q; want %q", index, got, want[index])
 		}
 	}
@@ -92,8 +115,17 @@ func TestCheck(t *testing.T) {
 func TestCheckAtFloorPasses(t *testing.T) {
 	t.Parallel()
 
-	results := []coverfloor.Result{{Package: "a", Coverage: 90}, {Package: "a/cmd/x", Coverage: 50}}
-	if got := coverfloor.Check(results, coverfloor.Floors{Package: 90, Command: 50}); len(got) != 0 {
+	results := []coverfloor.Result{
+		{Package: "a", Coverage: packageFloor},
+		{Package: "a/cmd/x", Coverage: commandFloor},
+	}
+
+	got := coverfloor.Check(results, coverfloor.Floors{
+		Package: packageFloor,
+		Command: commandFloor,
+		Skip:    nil,
+	})
+	if got != nil {
 		t.Fatalf("Check = %v; want none", got)
 	}
 }

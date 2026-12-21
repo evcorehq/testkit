@@ -10,6 +10,26 @@ import (
 	"github.com/evcorehq/testkit/testlevels"
 )
 
+const (
+	unitFile        = "a_test.go"
+	functionalFile  = "a_functional_test.go"
+	integrationFile = "a_integration_test.go"
+	testmainFile    = "testmain_test.go"
+
+	unitTag        = "//go:build !functional && !integration\n\n"
+	functionalTag  = "//go:build !unit && !integration\n\n"
+	integrationTag = "//go:build !unit && !functional\n\n"
+
+	packageA      = "package a\n"
+	importTesting = "import \"testing\"\n"
+	importTestdb  = "import _ \"github.com/evcorehq/testkit/testdb\"\n"
+
+	functionalRun  = "-tags=functional"
+	integrationRun = "-tags=integration"
+	unitRun        = "-tags=unit"
+	importsTestdb  = "imports testdb"
+)
+
 func TestLevelOf(t *testing.T) {
 	t.Parallel()
 
@@ -28,72 +48,171 @@ func TestLevelOf(t *testing.T) {
 		}
 	}
 
-	if _, err := testlevels.LevelOf("foo.go"); !errors.Is(err, testlevels.ErrNotTestFile) {
+	_, err := testlevels.LevelOf("foo.go")
+	if !errors.Is(err, testlevels.ErrNotTestFile) {
 		t.Errorf("LevelOf(foo.go) error = %v; want ErrNotTestFile", err)
+	}
+}
+
+type checkCase struct {
+	name string
+	path string
+	src  string
+	want []string // substrings, one per expected problem; nil means clean
+}
+
+func checkCases() []checkCase {
+	cases := append(cleanCases(), constraintCases()...)
+
+	return append(cases, importCases()...)
+}
+
+func cleanCases() []checkCase {
+	return []checkCase{
+		{
+			"unit clean", unitFile,
+			unitTag + packageA + importTesting +
+				"func TestA(t *testing.T) {}\n",
+			nil,
+		},
+		{
+			"unit with platform tag", unitFile,
+			"//go:build !functional && !integration && !(386 || arm)\n\n" +
+				packageA,
+			nil,
+		},
+		{
+			"functional clean", functionalFile,
+			functionalTag + packageA + "import \"os\"\ntype fake struct{}\n" +
+				"func (fake) M() {}\nvar _ = os.Getenv\n",
+			nil,
+		},
+		{
+			"integration clean", integrationFile,
+			integrationTag + packageA + importTestdb,
+			nil,
+		},
+		{"e2e clean", "a_e2e_test.go", "//go:build e2e\n\n" + packageA, nil},
+		{"testmain clean", testmainFile, packageA + "import \"os\"\n", nil},
+	}
+}
+
+func constraintCases() []checkCase {
+	return []checkCase{
+		{
+			"unit without tag", unitFile, packageA,
+			[]string{functionalRun, integrationRun},
+		},
+		{
+			"unit with functional tag", unitFile, functionalTag + packageA,
+			[]string{
+				"built by go test " + functionalRun,
+				"left out of go test " + unitRun,
+			},
+		},
+		{
+			"functional without tag", functionalFile, packageA,
+			[]string{integrationRun, unitRun},
+		},
+		{
+			"e2e without tag", "a_e2e_test.go", packageA,
+			[]string{functionalRun, integrationRun, unitRun, "plain go test"},
+		},
+		{
+			"testmain with level tag", testmainFile, unitTag + packageA,
+			[]string{functionalRun, integrationRun},
+		},
+	}
+}
+
+func importCases() []checkCase {
+	return []checkCase{
+		{
+			"unit imports os", unitFile,
+			unitTag + packageA + "import \"os\"\n",
+			[]string{`imports "os"`},
+		},
+		{
+			"unit imports httptest", unitFile,
+			unitTag + packageA + "import \"net/http/httptest\"\n",
+			[]string{`"net/http/httptest"`},
+		},
+		{
+			"unit calls TempDir", unitFile,
+			unitTag + packageA + importTesting +
+				"func TestA(t *testing.T) { _ = t.TempDir() }\n",
+			[]string{"calls TempDir"},
+		},
+		{
+			"unit calls Setenv", unitFile,
+			unitTag + packageA + importTesting +
+				"func TestA(t *testing.T) { t.Setenv(\"A\", \"b\") }\n",
+			[]string{"calls Setenv"},
+		},
+		{
+			"unit declares method", unitFile,
+			unitTag + packageA + "type fake struct{}\n" +
+				"func (fake) Save() error { return nil }\n",
+			[]string{"declares method Save"},
+		},
+		{
+			"unit imports testdb", unitFile,
+			unitTag + packageA + importTestdb,
+			[]string{importsTestdb},
+		},
+		{
+			"functional imports testdb", functionalFile,
+			functionalTag + packageA + importTestdb,
+			[]string{importsTestdb},
+		},
 	}
 }
 
 func TestCheck(t *testing.T) {
 	t.Parallel()
 
-	const (
-		unitTag        = "//go:build !functional && !integration\n\n"
-		functionalTag  = "//go:build !unit && !integration\n\n"
-		integrationTag = "//go:build !unit && !functional\n\n"
-	)
+	for _, testCase := range checkCases() {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+			assertCheck(t, testCase)
+		})
+	}
+}
 
-	cases := []struct {
-		name string
-		path string
-		src  string
-		want []string // substrings, one per expected problem; nil means clean
-	}{
-		{"unit clean", "a_test.go", unitTag + "package a\nimport \"testing\"\nfunc TestA(t *testing.T) {}\n", nil},
-		{"unit with platform tag", "a_test.go", "//go:build !functional && !integration && !(386 || arm)\n\npackage a\n", nil},
-		{"functional clean", "a_functional_test.go", functionalTag + "package a\nimport \"os\"\ntype fake struct{}\nfunc (fake) M() {}\nvar _ = os.Getenv\n", nil},
-		{"integration clean", "a_integration_test.go", integrationTag + "package a\nimport _ \"github.com/evcorehq/testkit/testdb\"\n", nil},
-		{"e2e clean", "a_e2e_test.go", "//go:build e2e\n\npackage a\n", nil},
-		{"testmain clean", "testmain_test.go", "package a\nimport \"os\"\n", nil},
-		{"unit without tag", "a_test.go", "package a\n", []string{"-tags=functional", "-tags=integration"}},
-		{"unit with functional tag", "a_test.go", functionalTag + "package a\n", []string{"built by go test -tags=functional", "left out of go test -tags=unit"}},
-		{"functional without tag", "a_functional_test.go", "package a\n", []string{"-tags=integration", "-tags=unit"}},
-		{"e2e without tag", "a_e2e_test.go", "package a\n", []string{"-tags=functional", "-tags=integration", "-tags=unit", "plain go test"}},
-		{"testmain with level tag", "testmain_test.go", unitTag + "package a\n", []string{"-tags=functional", "-tags=integration"}},
-		{"unit imports os", "a_test.go", unitTag + "package a\nimport \"os\"\n", []string{`imports "os"`}},
-		{"unit imports httptest", "a_test.go", unitTag + "package a\nimport \"net/http/httptest\"\n", []string{`"net/http/httptest"`}},
-		{"unit calls TempDir", "a_test.go", unitTag + "package a\nimport \"testing\"\nfunc TestA(t *testing.T) { _ = t.TempDir() }\n", []string{"calls TempDir"}},
-		{"unit calls Setenv", "a_test.go", unitTag + "package a\nimport \"testing\"\nfunc TestA(t *testing.T) { t.Setenv(\"A\", \"b\") }\n", []string{"calls Setenv"}},
-		{"unit declares method", "a_test.go", unitTag + "package a\ntype fake struct{}\nfunc (fake) Save() error { return nil }\n", []string{"declares method Save"}},
-		{"unit imports testdb", "a_test.go", unitTag + "package a\nimport _ \"github.com/evcorehq/testkit/testdb\"\n", []string{"imports testdb"}},
-		{"functional imports testdb", "a_functional_test.go", functionalTag + "package a\nimport _ \"github.com/evcorehq/testkit/testdb\"\n", []string{"imports testdb"}},
+func assertCheck(t *testing.T, testCase checkCase) {
+	t.Helper()
+
+	got, err := testlevels.Check(testCase.path, []byte(testCase.src))
+	if err != nil {
+		t.Fatalf("Check: %v", err)
 	}
 
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
+	if len(got) != len(testCase.want) {
+		t.Fatalf(
+			"Check = %q; want %d problem(s) matching %q",
+			got,
+			len(testCase.want),
+			testCase.want,
+		)
+	}
 
-			got, err := testlevels.Check(tc.path, []byte(tc.src))
-			if err != nil {
-				t.Fatalf("Check: %v", err)
-			}
-
-			if len(got) != len(tc.want) {
-				t.Fatalf("Check = %q; want %d problem(s) matching %q", got, len(tc.want), tc.want)
-			}
-
-			for index, want := range tc.want {
-				if !strings.Contains(got[index], want) {
-					t.Errorf("problem %d = %q; want it to contain %q", index, got[index], want)
-				}
-			}
-		})
+	for index, want := range testCase.want {
+		if !strings.Contains(got[index], want) {
+			t.Errorf(
+				"problem %d = %q; want it to contain %q",
+				index,
+				got[index],
+				want,
+			)
+		}
 	}
 }
 
 func TestCheckRejectsInvalidGo(t *testing.T) {
 	t.Parallel()
 
-	if _, err := testlevels.Check("a_test.go", []byte("package")); err == nil {
+	_, err := testlevels.Check(unitFile, []byte("package"))
+	if err == nil {
 		t.Fatal("Check(invalid Go) error = nil; want a parse error")
 	}
 }

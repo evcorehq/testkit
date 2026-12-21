@@ -6,7 +6,8 @@ the tools you need, the commands to run and the rules of the project.
 
 ## What this repository is
 
-`testkit` provides the shared test tools of the EVCore repositories: the testdb PostgreSQL helper and the coverfloor and testlevels checks.
+`testkit` provides the shared test tools of the EVCore repositories: the
+testdb PostgreSQL helper and the coverfloor and testlevels checks.
 
 Test tools shared by every EVCore Go repository belong here: the database
 helper for integration tests and the checks that enforce docs/testing.md.

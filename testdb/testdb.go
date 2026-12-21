@@ -49,20 +49,48 @@ var ErrNotStarted = errors.New("testdb: Run was not called from TestMain")
 type MigrateFunc func(ctx context.Context, db *sql.DB) error
 
 const (
-	templateName = "testdb_template"
-	startTimeout = 2 * time.Minute
+	templateName  = "testdb_template"
+	startTimeout  = 2 * time.Minute
+	adminDatabase = "postgres"
+	requireDocker = "1"
+	// PostgreSQL logs "ready to accept connections" twice: after the init
+	// scripts, then after the restart that opens it to clients.
+	readyLogs  = 2
+	readyLog   = "database system is ready to accept connections"
+	driverName = "pgx"
+	exitFailed = 1
+	// noStatements is the count of a new or reset Counter.
+	noStatements = 0
+	// step is what each statement adds to a Counter, and each clone to the
+	// database number.
+	step = 1
+	// decimal is the base of the database number in its name.
+	decimal = 10
 )
 
-var (
-	state struct {
-		sync.Mutex
-		started  bool
-		skip     string
-		adminURL string
-		baseCfg  *pgx.ConnConfig
-	}
-	counter atomic.Int64
-)
+// errStartPanicked reports that Testcontainers panicked while it started the
+// container; it does so when it finds no Docker host.
+var errStartPanicked = errors.New("testcontainers panicked")
+
+// runState is what Run leaves for Pool: the admin connection of the
+// container, or the reason to skip.
+type runState struct {
+	mu sync.Mutex
+
+	started  bool
+	skip     string
+	adminURL string
+	baseCfg  *pgx.ConnConfig
+	// databases counts the clones made in this test binary, for their
+	// names.
+	databases atomic.Int64
+}
+
+// state is shared by Run, which TestMain calls once per test binary, and
+// every Pool call of that binary.
+//
+//nolint:gochecknoglobals // TestMain has no other way to hand state to tests.
+var state runState
 
 // Run starts the container, migrates the template with migrate (nil for an
 // empty schema), runs the tests and stops the container. It returns the exit
@@ -73,87 +101,137 @@ func Run(m *testing.M, migrate MigrateFunc) int {
 
 	container, err := start(ctx, migrate)
 	if err != nil {
-		if os.Getenv(RequireDockerEnv) == "1" {
-			fmt.Fprintln(os.Stderr, "testdb:", err)
+		if os.Getenv(RequireDockerEnv) == requireDocker {
+			_, _ = fmt.Fprintln(os.Stderr, "testdb:", err)
 
-			return 1
+			return exitFailed
 		}
 
-		state.Lock()
+		state.mu.Lock()
 		state.started = true
 		state.skip = "testdb: no Docker: " + err.Error()
-		state.Unlock()
+		state.mu.Unlock()
 
 		return m.Run()
 	}
 
 	code := m.Run()
 
-	if err := testcontainers.TerminateContainer(container); err != nil {
-		fmt.Fprintln(os.Stderr, "testdb: stop container:", err)
+	err = testcontainers.TerminateContainer(container)
+	if err != nil {
+		_, _ = fmt.Fprintln(os.Stderr, "testdb: stop container:", err)
 	}
 
 	return code
 }
 
-func start(ctx context.Context, migrate MigrateFunc) (container *postgres.PostgresContainer, err error) {
-	defer func() {
-		// Testcontainers panics when no Docker host can be found.
-		if recovered := recover(); recovered != nil {
-			err = fmt.Errorf("start container: %v", recovered)
-		}
-	}()
-
-	container, err = postgres.Run(ctx, Image,
-		postgres.WithDatabase("postgres"),
-		postgres.WithUsername("postgres"),
-		postgres.WithPassword("postgres"),
-		testcontainers.WithWaitStrategy(
-			wait.ForLog("database system is ready to accept connections").
-				WithOccurrence(2).WithStartupTimeout(startTimeout),
-		),
+func start(
+	ctx context.Context,
+	migrate MigrateFunc,
+) (*postgres.PostgresContainer, error) {
+	var (
+		container *postgres.PostgresContainer
+		err       error
 	)
+
+	// Testcontainers panics when no Docker host can be found.
+	panicErr := catchPanic(func() {
+		container, err = postgres.Run(ctx, Image,
+			postgres.WithDatabase(adminDatabase),
+			postgres.WithUsername(adminDatabase),
+			postgres.WithPassword(adminDatabase),
+			testcontainers.WithWaitStrategy(
+				wait.ForLog(readyLog).
+					WithOccurrence(readyLogs).
+					WithStartupTimeout(startTimeout),
+			),
+		)
+	})
+	if panicErr != nil {
+		return nil, panicErr
+	}
+
 	if err != nil {
 		return nil, fmt.Errorf("start container: %w", err)
 	}
 
-	adminURL, err := container.ConnectionString(ctx, "sslmode=disable")
+	err = prepare(ctx, container, migrate)
 	if err != nil {
-		_ = testcontainers.TerminateContainer(container)
-
-		return nil, fmt.Errorf("connection string: %w", err)
-	}
-
-	if err := buildTemplate(ctx, adminURL, migrate); err != nil {
 		_ = testcontainers.TerminateContainer(container)
 
 		return nil, err
 	}
 
-	baseCfg, err := pgx.ParseConfig(adminURL)
-	if err != nil {
-		_ = testcontainers.TerminateContainer(container)
-
-		return nil, fmt.Errorf("parse connection string: %w", err)
-	}
-
-	state.Lock()
-	state.started = true
-	state.adminURL = adminURL
-	state.baseCfg = baseCfg
-	state.Unlock()
-
 	return container, nil
 }
 
-func buildTemplate(ctx context.Context, adminURL string, migrate MigrateFunc) error {
-	admin, err := sql.Open("pgx", adminURL)
+// catchPanic runs run and turns a panic into an error.
+func catchPanic(run func()) error {
+	var err error
+
+	func() {
+		defer func() {
+			recovered := recover()
+			if recovered != nil {
+				err = fmt.Errorf(
+					"start container: %w: %v",
+					errStartPanicked,
+					recovered,
+				)
+			}
+		}()
+
+		run()
+	}()
+
+	return err
+}
+
+// prepare builds the template in a started container and records its
+// connection in state.
+func prepare(
+	ctx context.Context,
+	container *postgres.PostgresContainer,
+	migrate MigrateFunc,
+) error {
+	adminURL, err := container.ConnectionString(ctx, "sslmode=disable")
+	if err != nil {
+		return fmt.Errorf("connection string: %w", err)
+	}
+
+	err = buildTemplate(ctx, adminURL, migrate)
+	if err != nil {
+		return err
+	}
+
+	baseCfg, err := pgx.ParseConfig(adminURL)
+	if err != nil {
+		return fmt.Errorf("parse connection string: %w", err)
+	}
+
+	state.mu.Lock()
+	state.started = true
+	state.adminURL = adminURL
+	state.baseCfg = baseCfg
+	state.mu.Unlock()
+
+	return nil
+}
+
+func buildTemplate(
+	ctx context.Context,
+	adminURL string,
+	migrate MigrateFunc,
+) error {
+	admin, err := sql.Open(driverName, adminURL)
 	if err != nil {
 		return fmt.Errorf("open admin database: %w", err)
 	}
-	defer admin.Close()
 
-	if _, err := admin.ExecContext(ctx, "CREATE DATABASE "+templateName); err != nil {
+	defer func() { _ = admin.Close() }()
+
+	_, err = admin.ExecContext(ctx, "CREATE DATABASE "+templateName)
+	if err != nil {
 		return fmt.Errorf("create template: %w", err)
 	}
 
@@ -169,9 +247,11 @@ func buildTemplate(ctx context.Context, adminURL string, migrate MigrateFunc) er
 	cfg.Database = templateName
 
 	template := stdlib.OpenDB(*cfg)
-	defer template.Close()
 
-	if err := migrate(ctx, template); err != nil {
+	defer func() { _ = template.Close() }()
+
+	err = migrate(ctx, template)
+	if err != nil {
 		return fmt.Errorf("migrate template: %w", err)
 	}
 
@@ -180,12 +260,12 @@ func buildTemplate(ctx context.Context, adminURL string, migrate MigrateFunc) er
 
 // Pool returns a database cloned from the migrated template, for this test
 // alone. The database is dropped when the test ends.
-func Pool(t testing.TB) *sql.DB {
-	t.Helper()
+func Pool(tb testing.TB) *sql.DB {
+	tb.Helper()
 
-	cfg := clone(t)
+	cfg := clone(tb)
 
-	return open(t, cfg)
+	return open(tb, cfg)
 }
 
 // Counter counts the statements sent on a [Traced] database.
@@ -197,61 +277,78 @@ type Counter struct {
 func (c *Counter) Count() int64 { return c.count.Load() }
 
 // Reset sets the count back to zero.
-func (c *Counter) Reset() { c.count.Store(0) }
+func (c *Counter) Reset() { c.count.Store(noStatements) }
 
 // TraceQueryStart implements pgx.QueryTracer.
-func (c *Counter) TraceQueryStart(ctx context.Context, _ *pgx.Conn, _ pgx.TraceQueryStartData) context.Context {
-	c.count.Add(1)
+func (c *Counter) TraceQueryStart(
+	ctx context.Context,
+	_ *pgx.Conn,
+	_ pgx.TraceQueryStartData,
+) context.Context {
+	c.count.Add(step)
 
 	return ctx
 }
 
 // TraceQueryEnd implements pgx.QueryTracer.
-func (c *Counter) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+func (*Counter) TraceQueryEnd(
+	context.Context,
+	*pgx.Conn,
+	pgx.TraceQueryEndData,
+) {
+}
 
 // Traced is [Pool] with a [Counter] of every statement sent, for query-count
 // tests (no N+1).
-func Traced(t testing.TB) (*sql.DB, *Counter) {
-	t.Helper()
+func Traced(tb testing.TB) (*sql.DB, *Counter) {
+	tb.Helper()
 
-	cfg := clone(t)
-	counter := &Counter{}
+	cfg := clone(tb)
+	counter := new(Counter)
 	cfg.Tracer = counter
 
-	return open(t, cfg), counter
+	return open(tb, cfg), counter
 }
 
-func clone(t testing.TB) *pgx.ConnConfig {
-	t.Helper()
+func clone(tb testing.TB) *pgx.ConnConfig {
+	tb.Helper()
 
-	state.Lock()
-	started, skip, adminURL, base := state.started, state.skip, state.adminURL, state.baseCfg
-	state.Unlock()
+	state.mu.Lock()
+	started, skip := state.started, state.skip
+	adminURL, base := state.adminURL, state.baseCfg
+	state.mu.Unlock()
 
 	switch {
 	case !started:
-		t.Fatal(ErrNotStarted)
+		tb.Fatal(ErrNotStarted)
 	case skip != "":
-		t.Skip(skip)
+		tb.Skip(skip)
+	default:
 	}
 
-	name := "test_" + strconv.Itoa(os.Getpid()) + "_" + strconv.FormatInt(counter.Add(1), 10)
+	name := "test_" + strconv.Itoa(os.Getpid()) + "_" +
+		strconv.FormatInt(state.databases.Add(step), decimal)
 	ctx := context.Background()
 
-	admin, err := sql.Open("pgx", adminURL)
+	admin, err := sql.Open(driverName, adminURL)
 	if err != nil {
-		t.Fatalf("testdb: open admin database: %v", err)
+		tb.Fatalf("testdb: open admin database: %v", err)
 	}
 
-	t.Cleanup(func() { _ = admin.Close() })
+	tb.Cleanup(func() { _ = admin.Close() })
 
-	if _, err := admin.ExecContext(ctx, "CREATE DATABASE "+name+" TEMPLATE "+templateName); err != nil {
-		t.Fatalf("testdb: clone template: %v", err)
+	_, err = admin.ExecContext(
+		ctx,
+		"CREATE DATABASE "+name+" TEMPLATE "+templateName,
+	)
+	if err != nil {
+		tb.Fatalf("testdb: clone template: %v", err)
 	}
 
-	t.Cleanup(func() {
-		if _, err := admin.ExecContext(ctx, "DROP DATABASE "+name+" WITH (FORCE)"); err != nil {
-			t.Errorf("testdb: drop %s: %v", name, err)
+	tb.Cleanup(func() {
+		_, err := admin.ExecContext(ctx, "DROP DATABASE "+name+" WITH (FORCE)")
+		if err != nil {
+			tb.Errorf("testdb: drop %s: %v", name, err)
 		}
 	})
 
@@ -261,11 +358,12 @@ func clone(t testing.TB) *pgx.ConnConfig {
 	return cfg
 }
 
-func open(t testing.TB, cfg *pgx.ConnConfig) *sql.DB {
-	t.Helper()
+func open(tb testing.TB, cfg *pgx.ConnConfig) *sql.DB {
+	tb.Helper()
 
-	db := stdlib.OpenDB(*cfg)
-	t.Cleanup(func() { _ = db.Close() })
+	database := stdlib.OpenDB(*cfg)
 
-	return db
+	tb.Cleanup(func() { _ = database.Close() })
+
+	return database
 }

@@ -5,7 +5,8 @@
 [![Go version](https://img.shields.io/github/go-mod/go-version/evcorehq/testkit?logo=go)](#requirements)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-`testkit` provides the shared test tools of the EVCore repositories: the testdb PostgreSQL helper and the coverfloor and testlevels checks.
+`testkit` provides the shared test tools of the EVCore repositories: the
+testdb PostgreSQL helper and the coverfloor and testlevels checks.
 
 > **Status:** in development, before v1.0.0. The API can change in any
 > commit. Other repositories pin this module by commit until v1.0.0.

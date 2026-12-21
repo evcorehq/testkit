@@ -46,51 +46,81 @@ type Shortfall struct {
 }
 
 func (s Shortfall) String() string {
-	return fmt.Sprintf("%s: coverage %.1f%%, floor %.0f%%", s.Package, s.Coverage, s.Floor)
+	return fmt.Sprintf(
+		"%s: coverage %.1f%%, floor %.0f%%",
+		s.Package,
+		s.Coverage,
+		s.Floor,
+	)
 }
+
+// Submatch indexes of coverageLine.
+const (
+	packageGroup  = 1
+	coverageGroup = 2
+	floatBits     = 64
+	noFloor       = 0.0
+)
 
 // coverageLine matches the package lines of go test -cover, for example
 //
 //	ok  	example.com/a	0.01s	coverage: 93.6% of statements
 //	    	example.com/b		coverage: 0.0% of statements
 //	ok  	example.com/c	0.01s	coverage: [no statements]
-var coverageLine = regexp.MustCompile(`^(?:ok|FAIL|\s)\s+(\S+)\s.*coverage: (?:([0-9.]+)% of statements|\[no statements\])`)
+var coverageLine = regexp.MustCompile(
+	`^(?:ok|FAIL|\s)\s+(\S+)\s.*coverage: ` +
+		`(?:([0-9.]+)% of statements|\[no statements\])`,
+)
 
 // Parse reads go test -cover output and returns the coverage of each
 // package, in the order they appear. A package with no statements is left
 // out.
 func Parse(output io.Reader) ([]Result, error) {
-	var results []Result
+	var matches [][]string
 
 	scanner := bufio.NewScanner(output)
-	sawCoverage := false
-
 	for scanner.Scan() {
 		match := coverageLine.FindStringSubmatch(scanner.Text())
-		if match == nil {
-			continue
+		if match != nil {
+			matches = append(matches, match)
 		}
-
-		sawCoverage = true
-
-		if match[2] == "" {
-			continue
-		}
-
-		coverage, err := strconv.ParseFloat(match[2], 64)
-		if err != nil {
-			return nil, fmt.Errorf("coverage of %s: %w", match[1], err)
-		}
-
-		results = append(results, Result{Package: match[1], Coverage: coverage})
 	}
 
-	if err := scanner.Err(); err != nil {
+	err := scanner.Err()
+	if err != nil {
 		return nil, fmt.Errorf("read go test output: %w", err)
 	}
 
-	if !sawCoverage {
+	if matches == nil {
 		return nil, ErrNoCoverage
+	}
+
+	return toResults(matches)
+}
+
+// toResults turns coverageLine matches into results. A match with no
+// statements is left out.
+func toResults(matches [][]string) ([]Result, error) {
+	var results []Result
+
+	for _, match := range matches {
+		if match[coverageGroup] == "" {
+			continue
+		}
+
+		coverage, err := strconv.ParseFloat(match[coverageGroup], floatBits)
+		if err != nil {
+			return nil, fmt.Errorf(
+				"coverage of %s: %w",
+				match[packageGroup],
+				err,
+			)
+		}
+
+		results = append(
+			results,
+			Result{Package: match[packageGroup], Coverage: coverage},
+		)
 	}
 
 	return results, nil
@@ -101,21 +131,29 @@ func Check(results []Result, floors Floors) []Shortfall {
 	var shortfalls []Shortfall
 
 	for _, result := range results {
-		if floors.Skip != nil && floors.Skip.MatchString(result.Package) {
-			continue
-		}
-
-		floor := floors.Package
-		if isCommand(result.Package) {
-			floor = floors.Command
-		}
-
-		if result.Coverage < floor {
-			shortfalls = append(shortfalls, Shortfall{Result: result, Floor: floor})
+		floor, held := floorOf(result.Package, floors)
+		if held && result.Coverage < floor {
+			shortfalls = append(
+				shortfalls,
+				Shortfall{Result: result, Floor: floor},
+			)
 		}
 	}
 
 	return shortfalls
+}
+
+// floorOf returns the floor of a package, and false when Skip matches it.
+func floorOf(importPath string, floors Floors) (float64, bool) {
+	if floors.Skip != nil && floors.Skip.MatchString(importPath) {
+		return noFloor, false
+	}
+
+	if isCommand(importPath) {
+		return floors.Command, true
+	}
+
+	return floors.Package, true
 }
 
 func isCommand(importPath string) bool {
