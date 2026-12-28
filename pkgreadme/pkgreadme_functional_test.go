@@ -210,9 +210,15 @@ func TestRenderInternalPackage(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, goFile, source)
 
-	got := render(t, dir, modulePath+"/internal/a")
-	if !strings.Contains(got, "Only this module can import this package.") {
-		t.Errorf("Render =\n%s\nwant the note on internal packages", got)
+	for importPath, want := range map[string]string{
+		"/internal/a": "Only this module can import this package.",
+		"/cmd/x/internal/a": "Only packages below `" + modulePath +
+			"/cmd/x` can import this package.",
+	} {
+		got := render(t, dir, modulePath+importPath)
+		if !strings.Contains(got, want) {
+			t.Errorf(missing, got, want)
+		}
 	}
 }
 

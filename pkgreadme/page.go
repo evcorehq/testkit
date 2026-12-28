@@ -66,9 +66,23 @@ func (p *page) header() {
 
 	p.write("```go\nimport \"", p.source.ImportPath, "\"\n```\n\n")
 
-	if strings.Contains(p.source.ImportPath+slash, "/internal/") {
-		p.write("Only this module can import this package.\n\n")
+	const internal, absent = "/internal/", -1
+
+	end := strings.LastIndex(p.source.ImportPath+slash, internal)
+	if end == absent {
+		return
 	}
+
+	above := p.source.ImportPath[:end]
+	if above == p.source.ModulePath {
+		p.write("Only this module can import this package.\n\n")
+
+		return
+	}
+
+	p.write(
+		"Only packages below `", above, "` can import this package.\n\n",
+	)
 }
 
 // overview writes the package comment. For a library it stops at the first
