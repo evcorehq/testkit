@@ -105,6 +105,8 @@ func NewStationClient() StationClient { return nil }
 // CallRequest asks.
 type CallRequest struct{ Name string }
 
+type Uncommented interface{ Call() }
+
 const GeneratedName = "x"
 `
 

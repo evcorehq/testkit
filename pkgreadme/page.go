@@ -216,7 +216,8 @@ func (p *page) names() {
 	entries := p.functions(nil, p.pkg.Funcs)
 
 	for _, typ := range p.pkg.Types {
-		if !p.isGenerated(typ.Decl) || isInterface(typ.Decl) {
+		if !p.isGenerated(typ.Decl) ||
+			isInterface(typ.Decl) && typ.Doc != "" {
 			entries = append(entries, entry{typ.Name, typ.Name, typ.Doc})
 		}
 

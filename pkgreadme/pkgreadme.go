@@ -17,7 +17,7 @@
 //     Options, with the type and the comment of each field.
 //   - The exported functions, types, constants and variables. For a file that
 //     another tool generated, such as protoc, only its interfaces and
-//     functions.
+//     functions that have a comment.
 //
 // # READMEs written by hand
 //
