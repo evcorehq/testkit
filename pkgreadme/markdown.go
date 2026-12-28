@@ -205,7 +205,8 @@ func (p *page) cell(text string) string {
 var indentation = regexp.MustCompile(`(?m)^\t+`)
 
 // untab indents code with spaces, because the tab stops of a web page are too
-// wide for code.
+// wide for code. It does the same in a raw string that spans lines: a README
+// with tabs breaks rule MD010 of markdownlint, which each repository checks.
 func untab(text string) string {
 	return indentation.ReplaceAllStringFunc(text, func(tabs string) string {
 		return strings.Repeat("    ", len(tabs))
