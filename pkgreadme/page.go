@@ -6,6 +6,7 @@ import (
 	"go/doc"
 	"go/doc/comment"
 	"go/format"
+	"go/printer"
 	"go/token"
 	"maps"
 	"path"
@@ -129,29 +130,34 @@ func (p *page) example() {
 	}
 }
 
-// code returns the body of the example without its braces and its indentation,
-// as pkg.go.dev shows it.
+// code returns the code of the example as pkg.go.dev shows it: the body of the
+// function without its indentation, or the whole program if the example needs
+// the other declarations of its file.
 func (p *page) code(example *doc.Example) string {
-	var out bytes.Buffer
+	_, isFile := example.Code.(*ast.File)
+	if isFile {
+		return strings.TrimSpace(p.format(example.Play))
+	}
 
-	err := format.Node(&out, p.fset, &printedNode{
+	text := p.format(&printer.CommentedNode{
 		Node: example.Code, Comments: example.Comments,
 	})
-	if err != nil {
-		return ""
-	}
-
-	text := out.String()
-
-	_, isBody := example.Code.(*ast.BlockStmt)
-	if !isBody {
-		return strings.TrimSpace(text)
-	}
-
 	text = strings.TrimSuffix(strings.TrimPrefix(text, "{"), "}")
 	text = strings.ReplaceAll(text, "\n\t", newline)
 
 	return strings.TrimSpace(cutOutput(text))
+}
+
+// format prints a node as gofmt does, or returns "" if it cannot.
+func (p *page) format(node any) string {
+	var out bytes.Buffer
+
+	err := format.Node(&out, p.fset, node)
+	if err != nil {
+		return ""
+	}
+
+	return out.String()
 }
 
 // fields writes one table for each struct that a caller fills in.
@@ -199,14 +205,7 @@ func (p *page) fieldRows(typ *doc.Type) string {
 }
 
 func (p *page) typeOf(expr ast.Expr) string {
-	var out bytes.Buffer
-
-	err := format.Node(&out, p.fset, expr)
-	if err != nil {
-		return ""
-	}
-
-	return strings.Join(strings.Fields(out.String()), " ")
+	return strings.Join(strings.Fields(p.format(expr)), space)
 }
 
 // names writes the table of the exported names.

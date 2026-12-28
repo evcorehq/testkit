@@ -3,13 +3,9 @@ package pkgreadme
 import (
 	"go/ast"
 	"go/doc"
-	"go/printer"
 	"regexp"
 	"strings"
 )
-
-// printedNode is a node with the comments inside it, for go/format.
-type printedNode = printer.CommentedNode
 
 // outputComment matches the comment that starts the output of an example.
 var outputComment = regexp.MustCompile(`(?i)\n[ \t]*//\s*(unordered )?output:`)

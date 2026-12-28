@@ -16,6 +16,7 @@ const (
 	modulePath = "example.com/charge"
 	fileMode   = 0o600
 	folder     = "station"
+	goFile     = "a.go"
 )
 
 // library is a package with every part that a README shows.
@@ -198,11 +199,46 @@ func TestRenderInternalPackage(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	write(t, dir, "a.go", "// Package a helps.\npackage a\n")
+	write(t, dir, goFile, "// Package a helps.\npackage a\n")
 
 	got := render(t, dir, modulePath+"/internal/a")
 	if !strings.Contains(got, "Only this module can import this package.") {
 		t.Errorf("Render =\n%s\nwant the note on internal packages", got)
+	}
+}
+
+// An example that needs a type of its file is a whole program.
+func TestRenderWholeFileExample(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	write(t, dir, goFile, "// Package a helps.\npackage a\n")
+	write(t, dir, "example_test.go", `package a_test
+
+import "fmt"
+
+type rules struct{}
+
+func (rules) Name() string { return "mine" }
+
+func Example() {
+	fmt.Println(rules{}.Name())
+	// Output:
+	// mine
+}
+`)
+
+	got := render(t, dir, modulePath+"/a")
+
+	for _, want := range []string{
+		"```go\npackage main\n",
+		"func (rules) Name() string { return \"mine\" }",
+		"func main() {\n    fmt.Println(rules{}.Name())\n}\n```\n",
+		"```text\nmine\n```",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("Render =\n%s\nwant it to contain\n%s", got, want)
+		}
 	}
 }
 
@@ -213,7 +249,7 @@ func TestRenderErrors(t *testing.T) {
 	write(t, empty, "a_test.go", "package a\n")
 
 	broken := t.TempDir()
-	write(t, broken, "a.go", "package a\n\nfunc {\n")
+	write(t, broken, goFile, "package a\n\nfunc {\n")
 
 	_, err := pkgreadme.Render(pkgreadme.Source{
 		Dir: empty, ImportPath: modulePath, ModulePath: modulePath,
