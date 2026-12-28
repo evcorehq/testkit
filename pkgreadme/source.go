@@ -3,6 +3,7 @@ package pkgreadme
 import (
 	"go/ast"
 	"go/doc"
+	"go/scanner"
 	"go/token"
 	"regexp"
 	"slices"
@@ -11,6 +12,40 @@ import (
 
 // packageClause matches the start of the code of a file.
 var packageClause = regexp.MustCompile(`(?m)^package `)
+
+// outsideRaw changes code, but not its raw strings: their tabs and line ends
+// are part of the value.
+func outsideRaw(code string, change func(string) string) string {
+	fset := token.NewFileSet()
+	file := fset.AddFile("", fset.Base(), len(code))
+
+	var (
+		scan scanner.Scanner
+		out  strings.Builder
+		done int
+	)
+
+	scan.Init(file, []byte(code), nil, first)
+
+	for {
+		pos, kind, literal := scan.Scan()
+		if kind == token.EOF {
+			break
+		}
+
+		if kind == token.STRING && strings.HasPrefix(literal, "`") {
+			start := file.Offset(pos)
+			out.WriteString(change(code[done:start]))
+			out.WriteString(literal)
+
+			done = start + len(literal)
+		}
+	}
+
+	out.WriteString(change(code[done:]))
+
+	return out.String()
+}
 
 // directive matches a note to the linter at the end of a line.
 var directive = regexp.MustCompile(`(?m)[ \t]*//nolint\b.*$`)

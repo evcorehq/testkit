@@ -222,6 +222,24 @@ func TestRenderInternalPackage(t *testing.T) {
 	}
 }
 
+// The tabs of a raw string are part of its value.
+func TestRenderRawString(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	write(t, dir, goFile, source)
+	write(t, dir, exampleFile, "package a_test\n\nimport \"fmt\"\n\n"+
+		"func Example() {\n\tif true {\n\t\tfmt.Print(`a\n\t\tb //nolint:x`)\n"+
+		"\t}\n\t// Output: a\n\t// \t\tb //nolint:x\n}\n")
+
+	want := "if true {\n    fmt.Print(`a\n\t\tb //nolint:x`)\n}\n"
+
+	got := render(t, dir, packagePath)
+	if !strings.Contains(got, want) {
+		t.Errorf(missing, got, want)
+	}
+}
+
 // An example that needs a type of its file is a whole program.
 func TestRenderWholeFileExample(t *testing.T) {
 	t.Parallel()
