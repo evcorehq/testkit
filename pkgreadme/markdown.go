@@ -13,6 +13,9 @@ const (
 	// the title of the README.
 	headingLevel = "## "
 	space        = " "
+	one          = 1
+	// all asks for every match.
+	all = -1
 )
 
 // startsBlock matches a word that Markdown reads as the start of a list, a
@@ -82,8 +85,10 @@ func (p *page) block(block comment.Block) string {
 	case *comment.Heading:
 		return headingLevel + p.inline(block.Text) + newline
 	case *comment.Code:
-		return "```" + language(block.Text) + newline +
-			untab(strings.TrimRight(block.Text, newline)) + "\n```\n"
+		return fenced(
+			language(block.Text),
+			untab(strings.TrimRight(block.Text, newline)),
+		)
 	case *comment.List:
 		return p.list(block)
 	default:
@@ -196,10 +201,38 @@ func (p *page) cell(text string) string {
 	return strings.ReplaceAll(line, "|", `\|`)
 }
 
+// indentation matches the tabs at the start of a line.
+var indentation = regexp.MustCompile(`(?m)^\t+`)
+
 // untab indents code with spaces, because the tab stops of a web page are too
 // wide for code.
 func untab(text string) string {
-	return strings.ReplaceAll(text, "\t", "    ")
+	return indentation.ReplaceAllStringFunc(text, func(tabs string) string {
+		return strings.Repeat("    ", len(tabs))
+	})
+}
+
+// fence is the shortest mark of a code block.
+const fence = "```"
+
+// backticks matches the marks that would end a code block or a code span.
+var backticks = regexp.MustCompile("`+")
+
+// longest returns the length of the longest run of backticks in text.
+func longest(text string) int {
+	length := none
+	for _, run := range backticks.FindAllString(text, all) {
+		length = max(length, len(run))
+	}
+
+	return length
+}
+
+// fenced prints a code block, with a fence that text does not hold.
+func fenced(language, text string) string {
+	mark := strings.Repeat("`", max(len(fence), longest(text)+one))
+
+	return mark + language + newline + text + newline + mark + newline
 }
 
 func row(cells ...string) string {
@@ -207,7 +240,13 @@ func row(cells ...string) string {
 }
 
 func code(text string) string {
-	return "`" + strings.ReplaceAll(text, "|", `\|`) + "`"
+	mark := strings.Repeat("`", longest(text)+one)
+	if len(mark) > one {
+		mark, text = mark+space, text+space
+	}
+
+	// The mark at the end has its space before it.
+	return mark + strings.ReplaceAll(text, "|", `\|`) + strings.TrimSpace(mark)
 }
 
 func link(text, address string) string {

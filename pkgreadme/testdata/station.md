@@ -65,7 +65,7 @@ The full reference is on [pkg.go.dev](https://pkg.go.dev/example.com/charge/stat
 This package is part of [`charge`](../README.md).
 
 _This file comes from the Go source: change the package comment or the example,
-then run `pkgreadme`._
+then run `make readmes`._
 
 [New]: https://pkg.go.dev/example.com/charge/station#New
 [Station]: https://pkg.go.dev/example.com/charge/station#Station

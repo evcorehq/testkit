@@ -119,13 +119,12 @@ func (p *page) example() {
 		}
 	}
 
-	p.write("```go\n", untab(p.code(example)), "\n```\n\n")
+	p.write(fenced("go", untab(p.code(example))), newline)
 
 	if example.Output != "" {
 		p.write(
-			"Output:\n\n```text\n",
-			strings.TrimSpace(example.Output),
-			"\n```\n\n",
+			"Output:\n\n",
+			fenced("text", strings.TrimSpace(example.Output)), newline,
 		)
 	}
 }
@@ -134,21 +133,32 @@ func (p *page) example() {
 // function without its indentation, or the whole program if the example needs
 // the other declarations of its file.
 func (p *page) code(example *doc.Example) string {
-	_, isFile := example.Code.(*ast.File)
+	file, isFile := example.Code.(*ast.File)
 	if isFile {
-		// The build constraint of the test file is not part of the program.
-		_, program, _ := strings.Cut(p.format(example.Play), mainClause)
+		// Outside its package, an example is a program. Inside it, the names
+		// of the package have no import, so the file itself is the answer.
+		shown := *file
+		shown.Comments = withoutOutput(file.Comments)
 
-		return strings.TrimSpace(mainClause + program)
+		if example.Play != nil && strings.HasSuffix(file.Name.Name, "_test") {
+			shown = *example.Play
+		}
+
+		// The build constraint of the test file is not part of the program.
+		text := p.format(&shown)
+
+		start := packageClause.FindStringIndex(text)[first]
+
+		return strings.TrimSpace(text[start:])
 	}
 
 	text := p.format(&printer.CommentedNode{
-		Node: example.Code, Comments: example.Comments,
+		Node: example.Code, Comments: withoutOutput(example.Comments),
 	})
 	text = strings.TrimSuffix(strings.TrimPrefix(text, "{"), "}")
 	text = strings.ReplaceAll(text, "\n\t", newline)
 
-	return strings.TrimSpace(cutOutput(text))
+	return strings.TrimSpace(text)
 }
 
 // format prints a node as gofmt does, or returns "" if it cannot.
@@ -197,9 +207,9 @@ func (p *page) fieldRows(typ *doc.Type) string {
 			text = field.Comment.Text()
 		}
 
-		for _, name := range field.Names {
+		for _, name := range fieldNames(field) {
 			rows.WriteString(row(
-				code(name.Name), code(p.typeOf(field.Type)), p.cell(text),
+				code(name), code(p.typeOf(field.Type)), p.cell(text),
 			))
 		}
 	}
@@ -222,6 +232,8 @@ func (p *page) names() {
 		}
 
 		entries = p.functions(entries, typ.Funcs)
+		entries = p.values(entries, typ.Consts)
+		entries = p.values(entries, typ.Vars)
 	}
 
 	entries = p.values(entries, p.pkg.Consts)
@@ -243,9 +255,9 @@ func (p *page) names() {
 	p.write(newline)
 }
 
-func (*page) functions(entries []entry, functions []*doc.Func) []entry {
+func (p *page) functions(entries []entry, functions []*doc.Func) []entry {
 	for _, function := range functions {
-		if function.Doc != "" {
+		if function.Doc != "" || !p.isGenerated(function.Decl) {
 			entries = append(
 				entries,
 				entry{function.Name, function.Name, function.Doc},

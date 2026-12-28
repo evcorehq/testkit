@@ -4,20 +4,56 @@ import (
 	"go/ast"
 	"go/doc"
 	"regexp"
+	"slices"
 	"strings"
 )
 
-// outputComment matches the comment that starts the output of an example.
-var outputComment = regexp.MustCompile(`(?i)\n[ \t]*//\s*(unordered )?output:`)
+// packageClause matches the start of the code of a file.
+var packageClause = regexp.MustCompile(`(?m)^package `)
 
-// cutOutput returns the code of an example before its output comment.
-func cutOutput(text string) string {
-	match := outputComment.FindStringIndex(text)
-	if match == nil {
-		return text
+// outputComment matches the comment that holds the output of an example.
+var outputComment = regexp.MustCompile(`(?i)^\s*(unordered )?output:`)
+
+// withoutOutput returns the comments of an example but the output.
+func withoutOutput(comments []*ast.CommentGroup) []*ast.CommentGroup {
+	return slices.DeleteFunc(
+		slices.Clone(comments),
+		func(group *ast.CommentGroup) bool {
+			return outputComment.MatchString(group.Text())
+		},
+	)
+}
+
+// fieldNames returns the names of a line of a struct. An embedded field has the
+// name of its type.
+func fieldNames(field *ast.Field) []string {
+	if len(field.Names) == none {
+		return []string{embeddedName(field.Type)}
 	}
 
-	return text[:match[first]]
+	names := make([]string, none, len(field.Names))
+	for _, name := range field.Names {
+		names = append(names, name.Name)
+	}
+
+	return names
+}
+
+func embeddedName(expr ast.Expr) string {
+	switch expr := expr.(type) {
+	case *ast.Ident:
+		return expr.Name
+	case *ast.SelectorExpr:
+		return expr.Sel.Name
+	case *ast.StarExpr:
+		return embeddedName(expr.X)
+	case *ast.IndexExpr:
+		return embeddedName(expr.X)
+	case *ast.IndexListExpr:
+		return embeddedName(expr.X)
+	default:
+		return ""
+	}
 }
 
 // isFilledIn reports whether the name of a struct says that a caller fills it

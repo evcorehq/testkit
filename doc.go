@@ -24,6 +24,7 @@
 //	TESTKIT := github.com/evcorehq/testkit/cmd
 //
 //	check:
+//		mkdir -p reports
 //		go test -race -cover ./... | tee reports/test.txt
 //		go run $(TESTKIT)/coverfloor@latest -floor 90 reports/test.txt
 //		go run $(TESTKIT)/testlevels@latest .

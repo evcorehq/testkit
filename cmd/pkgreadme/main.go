@@ -34,6 +34,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/evcorehq/testkit/pkgreadme"
@@ -64,7 +65,7 @@ var (
 )
 
 // moduleLine matches the line of go.mod that names the module.
-var moduleLine = regexp.MustCompile(`(?m)^module\s+"?([^\s"]+)`)
+var moduleLine = regexp.MustCompile(`(?m)^[ \t]*module\s+("[^"\n]+"|[^\s"]+)`)
 
 // module is the module that the command works on.
 type module struct {
@@ -96,7 +97,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if mod.check && stale > none {
 		_, _ = fmt.Fprintf(
 			stderr,
-			"pkgreadme: %d README(s) out of date; run pkgreadme\n",
+			"pkgreadme: %d README(s) out of date; run make readmes\n",
 			stale,
 		)
 
@@ -132,14 +133,38 @@ func parseArgs(args []string, stdout, stderr io.Writer) (*module, error) {
 		return nil, fmt.Errorf("read module: %w", err)
 	}
 
-	match := moduleLine.FindSubmatch(content)
-	if match == nil {
-		return nil, errNoModule
+	name, err := moduleName(content)
+	if err != nil {
+		return nil, err
 	}
 
-	return &module{
-		dir: dir, path: string(match[one]), check: *check, out: stdout,
-	}, nil
+	// WalkDir does not enter a folder that is a symbolic link.
+	dir, err = filepath.EvalSymlinks(dir)
+	if err != nil {
+		return nil, fmt.Errorf("find module: %w", err)
+	}
+
+	return &module{dir: dir, path: name, check: *check, out: stdout}, nil
+}
+
+// moduleName returns the module path in the text of a go.mod file.
+func moduleName(content []byte) (string, error) {
+	match := moduleLine.FindSubmatch(content)
+	if match == nil {
+		return "", errNoModule
+	}
+
+	name := string(match[one])
+	if !strings.HasPrefix(name, `"`) {
+		return name, nil
+	}
+
+	name, err := strconv.Unquote(name)
+	if err != nil {
+		return "", fmt.Errorf("read module path: %w", err)
+	}
+
+	return name, nil
 }
 
 // update brings the README of each package up to date, or only lists it with
@@ -234,10 +259,33 @@ func (m *module) updateFile(file string, want []byte) (int, error) {
 		return one, nil
 	}
 
-	err = os.WriteFile(file, want, readmeMode)
-	if err != nil {
-		return one, fmt.Errorf("write README: %w", err)
+	return one, replace(file, want)
+}
+
+// replace writes a file at once, so that a write that fails leaves the README
+// that was there. A part of a README would look like one written by hand.
+func replace(file string, content []byte) error {
+	next := file + ".next"
+
+	err := os.WriteFile(next, content, readmeMode)
+	if err == nil {
+		err = os.Rename(next, file)
 	}
 
-	return one, nil
+	if err != nil {
+		return fmt.Errorf(
+			"write README: %w", errors.Join(err, removeIfThere(next)),
+		)
+	}
+
+	return nil
+}
+
+func removeIfThere(file string) error {
+	err := os.Remove(file)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("remove file: %w", err)
+	}
+
+	return nil
 }

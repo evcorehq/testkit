@@ -61,6 +61,11 @@ meter_test.go: unit test file imports "os"; move it to *_functional_test.go
 | [`Check`](https://pkg.go.dev/github.com/evcorehq/testkit/testlevels#Check) | Check parses one test file and returns every rule it breaks. |
 | [`Level`](https://pkg.go.dev/github.com/evcorehq/testkit/testlevels#Level) | Level is the test level of a file. |
 | [`LevelOf`](https://pkg.go.dev/github.com/evcorehq/testkit/testlevels#LevelOf) | LevelOf returns the level a test file declares by its name. |
+| [`Unit`](https://pkg.go.dev/github.com/evcorehq/testkit/testlevels#Unit) | Unit tests run pure code: no disk, no network, no process. |
+| [`Functional`](https://pkg.go.dev/github.com/evcorehq/testkit/testlevels#Functional) | Functional tests run a package with test doubles, files or a local server. |
+| [`Integration`](https://pkg.go.dev/github.com/evcorehq/testkit/testlevels#Integration) | Integration tests run on a real PostgreSQL, through testdb. |
+| [`EndToEnd`](https://pkg.go.dev/github.com/evcorehq/testkit/testlevels#EndToEnd) | EndToEnd tests run whole programs. |
+| [`Shared`](https://pkg.go.dev/github.com/evcorehq/testkit/testlevels#Shared) | Shared is testmain_test.go, which belongs to every level. |
 | [`TestdbImport`](https://pkg.go.dev/github.com/evcorehq/testkit/testlevels#TestdbImport) | TestdbImport is the import path of the integration database helper. |
 | [`ErrNotTestFile`](https://pkg.go.dev/github.com/evcorehq/testkit/testlevels#ErrNotTestFile) | ErrNotTestFile is returned by LevelOf for a file that is not a Go test file. |
 
@@ -68,6 +73,6 @@ The full reference is on [pkg.go.dev](https://pkg.go.dev/github.com/evcorehq/tes
 This package is part of [`testkit`](../README.md).
 
 _This file comes from the Go source: change the package comment or the example,
-then run `pkgreadme`._
+then run `make readmes`._
 
 [Check]: https://pkg.go.dev/github.com/evcorehq/testkit/testlevels#Check

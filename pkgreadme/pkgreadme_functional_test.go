@@ -17,6 +17,13 @@ const (
 	fileMode   = 0o600
 	folder     = "station"
 	goFile     = "a.go"
+
+	packagePath = modulePath + "/a"
+	exampleFile = "example_test.go"
+	source      = "// Package a helps.\npackage a\n"
+	// withNew is a package with one function.
+	withNew = source + "\n// New makes a.\nfunc New() {}\n"
+	missing = "Render =\n%s\nwant it to contain\n%s"
 )
 
 // library is a package with every part that a README shows.
@@ -142,7 +149,7 @@ func TestRenderLibrary(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, "station.go", library)
 	write(t, dir, "station.pb.go", generatedFile)
-	write(t, dir, "example_test.go", libraryExample)
+	write(t, dir, exampleFile, libraryExample)
 	write(t, dir, "windows.go", "//go:build windows\n\npackage other\n")
 
 	got := render(t, dir, modulePath+"/"+folder)
@@ -188,7 +195,7 @@ func main() {}
 		"[`charge`](../../README.md)",
 	} {
 		if !strings.Contains(got, want) {
-			t.Errorf("Render =\n%s\nwant it to contain\n%s", got, want)
+			t.Errorf(missing, got, want)
 		}
 	}
 
@@ -201,7 +208,7 @@ func TestRenderInternalPackage(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	write(t, dir, goFile, "// Package a helps.\npackage a\n")
+	write(t, dir, goFile, source)
 
 	got := render(t, dir, modulePath+"/internal/a")
 	if !strings.Contains(got, "Only this module can import this package.") {
@@ -214,8 +221,8 @@ func TestRenderWholeFileExample(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	write(t, dir, goFile, "// Package a helps.\npackage a\n")
-	write(t, dir, "example_test.go", `//go:build !unit
+	write(t, dir, goFile, source)
+	write(t, dir, exampleFile, `//go:build !unit
 
 package a_test
 
@@ -232,7 +239,7 @@ func Example() {
 }
 `)
 
-	got := render(t, dir, modulePath+"/a")
+	got := render(t, dir, packagePath)
 
 	for _, want := range []string{
 		"```go\npackage main\n",
@@ -241,7 +248,7 @@ func Example() {
 		"```text\nmine\n```",
 	} {
 		if !strings.Contains(got, want) {
-			t.Errorf("Render =\n%s\nwant it to contain\n%s", got, want)
+			t.Errorf(missing, got, want)
 		}
 	}
 }
@@ -272,10 +279,153 @@ func TestRenderErrors(t *testing.T) {
 	}
 }
 
+// A README written by hand can quote the note of a README from Render.
 func TestIsGeneratedByHand(t *testing.T) {
 	t.Parallel()
 
-	if pkgreadme.IsGenerated([]byte("# charge\n\nWritten by hand.\n")) {
-		t.Error("IsGenerated = true for a README written by hand")
+	dir := t.TempDir()
+	write(t, dir, goFile, strings.ReplaceAll(withNew, "helps", "helps [New]"))
+	readme := render(t, dir, packagePath)
+
+	for _, text := range []string{
+		"# charge\n\nWritten by hand.\n",
+		"# charge\n\n```text\n" + readme + "```\n",
+		readme + "\nMore by hand.\n",
+	} {
+		if pkgreadme.IsGenerated([]byte(text)) {
+			t.Errorf("IsGenerated = true for\n%s", text)
+		}
+	}
+}
+
+// The first README had the name of the program in its note.
+func TestIsGeneratedWithAnotherCommand(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	write(t, dir, goFile, source)
+
+	old := strings.ReplaceAll(
+		render(t, dir, packagePath), "`make readmes`", "`pkgreadme`")
+	if !pkgreadme.IsGenerated([]byte(old)) {
+		t.Errorf("IsGenerated = false for\n%s", old)
+	}
+}
+
+// Constants with a type, embedded fields and functions without a comment are
+// part of the API too.
+func TestRenderEveryExportedName(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	write(t, dir, goFile, `// Package a helps.
+package a
+
+import "time"
+
+// Level is a level.
+type Level int
+
+// The levels.
+const (
+	Unit Level = 1
+	hidden Level = 2
+)
+
+// Shared is a level too.
+var Shared Level = 3
+
+// Base is a part.
+type Base struct{}
+
+// Config sets a.
+type Config struct {
+	Base
+	*time.Location // Where it is.
+	Tag struct { Name string `+"`json:\"name\"`"+` }
+}
+
+func Silent() {}
+`)
+
+	got := render(t, dir, packagePath)
+
+	for _, want := range []string{
+		"| [`Unit`](https://pkg.go.dev/example.com/charge/a#Unit) " +
+			"| The levels. |\n",
+		"#Shared) | Shared is a level too. |\n",
+		"#Silent) |  |\n",
+		"| `Base` | `Base` |  |\n",
+		"| `Location` | `*time.Location` | Where it is. |\n",
+		"| `Tag` | `` struct { Name string `json:\"name\"` } `` |  |\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf(missing, got, want)
+		}
+	}
+
+	if strings.Contains(got, "hidden") {
+		t.Errorf("Render =\n%s\nwant no unexported name", got)
+	}
+}
+
+// The README shows an example that the tests run, and its code and its output
+// can hold what looks like the end of a code block or an output comment.
+func TestRenderExampleWithMarks(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	write(t, dir, goFile, withNew)
+	write(t, dir, exampleFile, `package a_test
+
+import (
+	"fmt"
+
+	"example.com/charge/a"
+)
+
+func Example() {
+	a.New() // Nobody runs this.
+}
+
+func ExampleNew() {
+	a.New()
+	fmt.Println("`+"```"+`", "a	b", "// Output: no")
+	// Output:
+	// `+"```"+` a	b // Output: no
+}
+`)
+
+	got := render(t, dir, packagePath)
+	want := "````go\na.New()\n" +
+		"fmt.Println(\"```\", \"a\tb\", \"// Output: no\")\n````\n\n" +
+		"Output:\n\n````text\n``` a\tb // Output: no\n````\n"
+
+	if !strings.Contains(got, want) {
+		t.Errorf(missing, got, want)
+	}
+}
+
+// An example inside its own package keeps the package clause, because its names
+// have no import.
+func TestRenderWholeFileExampleOfTheSamePackage(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	write(t, dir, goFile, withNew)
+	write(t, dir, exampleFile, `package a
+
+type rules struct{}
+
+func Example() {
+	_ = rules{}
+	New()
+	// Output:
+}
+`)
+
+	got := render(t, dir, packagePath)
+	if !strings.Contains(got, "```go\npackage a\n\ntype rules struct{}\n") {
+		t.Errorf("Render =\n%s\nwant the file of the example", got)
 	}
 }

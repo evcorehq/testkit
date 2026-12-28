@@ -22,12 +22,12 @@
 // # READMEs written by hand
 //
 // Each README ends with a note that it comes from the source. [IsGenerated]
-// looks for that note, so a tool can leave a README that a person wrote as it
-// is. The command cmd/pkgreadme does this for every package of a module.
+// looks for that note at the end, so a tool can leave a README that a person
+// wrote as it is. The command cmd/pkgreadme does this for every package of a
+// module.
 package pkgreadme
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"go/ast"
@@ -37,6 +37,7 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -45,9 +46,18 @@ import (
 // builds on linux/amd64.
 var ErrNoPackage = errors.New("no Go package")
 
-// notice is in every README that Render writes.
+// notice ends every README that Render writes. Only the addresses of its links
+// come after it.
 const notice = "_This file comes from the Go source: change the package " +
-	"comment or the example,\nthen run `pkgreadme`._"
+	"comment or the example,\nthen run `make readmes`._"
+
+// noticeAtEnd matches the notice where Render writes it, with any command, so
+// a README that only quotes the notice stays as it is.
+var noticeAtEnd = regexp.MustCompile(
+	"\n\n_This file comes from the Go source: change the package " +
+		"comment or the example,\nthen run `[^`\n]+`\\._\n" +
+		`(\n(\[[^\n]+\]: [^\s]+\n)+)?$`,
+)
 
 const (
 	// referenceSite shows the reference of each package.
@@ -108,7 +118,7 @@ func Render(source Source) ([]byte, error) {
 
 // IsGenerated reports whether [Render] wrote the README.
 func IsGenerated(readme []byte) bool {
-	return bytes.Contains(readme, []byte(notice))
+	return noticeAtEnd.Match(readme)
 }
 
 // parseDir parses the files of the package in dir, with its tests, and returns
@@ -180,7 +190,9 @@ func isBuilt(dir string, entry os.DirEntry) (bool, error) {
 	platform := build.Default
 	platform.GOOS = "linux"
 	platform.GOARCH = "amd64"
+	platform.CgoEnabled = true
 	platform.BuildTags = nil
+	platform.ToolTags = nil
 
 	builds, err := platform.MatchFile(dir, entry.Name())
 	if err != nil {
@@ -191,7 +203,8 @@ func isBuilt(dir string, entry os.DirEntry) (bool, error) {
 }
 
 // firstExample returns the example that shows the package best: an example of
-// the package itself, else of a function, else of a type or a method.
+// the package itself, else of a function, else of a type or a method. An
+// example that the tests run goes before one that they only compile.
 func firstExample(pkg *doc.Package) *doc.Example {
 	examples := slices.Concat(pkg.Examples, functionExamples(pkg.Funcs))
 
@@ -208,7 +221,11 @@ func firstExample(pkg *doc.Package) *doc.Example {
 		return nil
 	}
 
-	return examples[first]
+	index := slices.IndexFunc(examples, func(example *doc.Example) bool {
+		return example.Output != "" || example.EmptyOutput
+	})
+
+	return examples[max(index, first)]
 }
 
 func functionExamples(functions []*doc.Func) []*doc.Example {

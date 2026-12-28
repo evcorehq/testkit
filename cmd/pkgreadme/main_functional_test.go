@@ -11,13 +11,14 @@ import (
 )
 
 const (
-	dirMode  = 0o750
-	fileMode = 0o600
-	goMod    = "module example.com/charge\n\ngo 1.26\n"
-	source   = "// Package a does one thing.\npackage a\n"
-	folder   = "a"
-	goFile   = "a.go"
-	byHand   = "# a\n\nWritten by hand.\n"
+	dirMode   = 0o750
+	fileMode  = 0o600
+	goMod     = "module example.com/charge\n\ngo 1.26\n"
+	source    = "// Package a does one thing.\npackage a\n"
+	folder    = "a"
+	goFile    = "a.go"
+	checkFlag = "-check"
+	byHand    = "# a\n\nWritten by hand.\n"
 )
 
 func writeFile(t *testing.T, content string, elements ...string) string {
@@ -63,7 +64,7 @@ func TestRunWritesThenPassesTheCheck(t *testing.T) {
 
 	readme := filepath.Join(dir, folder, readmeFile)
 
-	listed := checkRun(t, statusStale, "-check", dir)
+	listed := checkRun(t, statusStale, checkFlag, dir)
 	if strings.TrimSpace(listed) != readme {
 		t.Errorf("run -check lists %q; want only %q", listed, readme)
 	}
@@ -84,7 +85,7 @@ func TestRunWritesThenPassesTheCheck(t *testing.T) {
 		t.Errorf("README = %q; want the package comment", content)
 	}
 
-	checkRun(t, statusPass, "-check", dir)
+	checkRun(t, statusPass, checkFlag, dir)
 
 	_, err = os.Stat(filepath.Join(dir, readmeFile))
 	if err == nil {
@@ -119,6 +120,67 @@ func TestRunLeavesOtherFoldersAlone(t *testing.T) {
 
 	if string(content) != byHand {
 		t.Errorf("README = %q; want it as it was", content)
+	}
+}
+
+// go.mod can have spaces before the module line and quotes around the path, and
+// the folder can be a symbolic link.
+func TestRunFindsTheModule(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	writeFile(t, "  module \"example.com/\\x6d\"\n", dir, moduleFile)
+	writeFile(t, source, dir, folder, goFile)
+
+	target := filepath.Join(t.TempDir(), "link")
+
+	err := os.Symlink(dir, target)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	checkRun(t, statusStale, checkFlag, target)
+	checkRun(t, statusPass, target)
+
+	//nolint:gosec // a test folder.
+	content, err := os.ReadFile(filepath.Join(dir, folder, readmeFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !strings.Contains(string(content), "import \"example.com/m/") {
+		t.Errorf("README = %q; want the path without its quotes", content)
+	}
+}
+
+// When a README cannot be written, the one that was there stays.
+func TestRunKeepsTheOldFile(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	writeFile(t, goMod, dir, moduleFile)
+	writeFile(t, source, dir, folder, goFile)
+	checkRun(t, statusPass, dir)
+
+	readme := filepath.Join(dir, folder, readmeFile)
+
+	before, err := os.ReadFile(readme) //nolint:gosec // a test folder.
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	changed := source + "\n// New is new.\nfunc New() {}\n"
+	writeFile(t, changed, dir, folder, goFile)
+	writeFile(t, "in the way", dir, folder, readmeFile+".next", "file")
+	checkRun(t, statusError, dir)
+
+	after, err := os.ReadFile(readme) //nolint:gosec // a test folder.
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !bytes.Equal(before, after) {
+		t.Errorf("README = %q; want it as it was", after)
 	}
 }
 
