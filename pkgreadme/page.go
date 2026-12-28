@@ -133,7 +133,7 @@ func (p *page) example() {
 		}
 	}
 
-	p.write(fenced("go", outsideRaw(p.code(example), untab)), newline)
+	p.write(fenced("go", untab(p.code(example))), newline)
 
 	if example.Output != "" {
 		p.write(
@@ -165,11 +165,9 @@ func (p *page) code(example *doc.Example) string {
 		Node: example.Code, Comments: withoutOutput(example.Comments),
 	})
 	text = strings.TrimSuffix(strings.TrimPrefix(text, "{"), "}")
-	text = outsideRaw(text, func(code string) string {
-		return strings.ReplaceAll(code, "\n\t", newline)
-	})
+	text = strings.ReplaceAll(text, "\n\t", newline)
 
-	return strings.TrimSpace(outsideRaw(text, withoutDirectives))
+	return strings.TrimSpace(withoutDirectives(text))
 }
 
 // program returns the code of a file without its build constraint.
@@ -177,7 +175,7 @@ func (p *page) program(file *ast.File) string {
 	text := p.format(file)
 	start := packageClause.FindStringIndex(text)[first]
 
-	return strings.TrimSpace(outsideRaw(text[start:], withoutDirectives))
+	return strings.TrimSpace(withoutDirectives(text[start:]))
 }
 
 // format prints a node as gofmt does, or returns "" if it cannot.
