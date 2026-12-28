@@ -36,5 +36,7 @@ The first release. The API can change in any version before v1.0.0.
   AGENTS.md and the license files.
 - `scripts/annotate-go-diagnostics.sh` also works with bash 3.2, the version of
   macOS. Its tests failed there, so `scripts/release.sh` stopped before the tag.
+- The tests of `cmd/pkgreadme` pass on macOS and Windows, where the path of the
+  temporary folder is not its resolved path.
 - Dependabot looks for new versions on the first day of every other month, at
   00:00 UTC, and no longer every Monday.

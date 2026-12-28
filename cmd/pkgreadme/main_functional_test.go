@@ -56,7 +56,13 @@ func checkRun(t *testing.T, want int, args ...string) string {
 func TestRunWritesThenPassesTheCheck(t *testing.T) {
 	t.Parallel()
 
-	dir := t.TempDir()
+	// The command prints resolved paths. The temporary folder is behind a
+	// symbolic link on macOS and has a short name on Windows.
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	writeFile(t, goMod, dir, moduleFile)
 	writeFile(t, source, dir, "root.go")
 	writeFile(t, source, dir, folder, goFile)
@@ -69,14 +75,14 @@ func TestRunWritesThenPassesTheCheck(t *testing.T) {
 		t.Errorf("run -check lists %q; want only %q", listed, readme)
 	}
 
-	_, err := os.Stat(readme)
+	_, err = os.Stat(readme)
 	if err == nil {
 		t.Error("run -check wrote a README")
 	}
 
 	checkRun(t, statusPass, dir)
 
-	content, err := os.ReadFile(readme) //nolint:gosec // a test folder.
+	content, err := os.ReadFile(readme)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +119,7 @@ func TestRunLeavesOtherFoldersAlone(t *testing.T) {
 		t.Errorf("run changed %q; want nothing", listed)
 	}
 
-	content, err := os.ReadFile(kept) //nolint:gosec // a test folder.
+	content, err := os.ReadFile(kept)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +170,7 @@ func TestRunKeepsTheOldFile(t *testing.T) {
 
 	readme := filepath.Join(dir, folder, readmeFile)
 
-	before, err := os.ReadFile(readme) //nolint:gosec // a test folder.
+	before, err := os.ReadFile(readme)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -174,7 +180,7 @@ func TestRunKeepsTheOldFile(t *testing.T) {
 	writeFile(t, "in the way", dir, folder, readmeFile+".next", "file")
 	checkRun(t, statusError, dir)
 
-	after, err := os.ReadFile(readme) //nolint:gosec // a test folder.
+	after, err := os.ReadFile(readme)
 	if err != nil {
 		t.Fatal(err)
 	}
