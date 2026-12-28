@@ -119,7 +119,7 @@ func TestRunLeavesOtherFoldersAlone(t *testing.T) {
 		t.Errorf("run changed %q; want nothing", listed)
 	}
 
-	content, err := os.ReadFile(kept)
+	content, err := os.ReadFile(kept) //nolint:gosec // a test folder.
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -170,7 +170,7 @@ func TestRunKeepsTheOldFile(t *testing.T) {
 
 	readme := filepath.Join(dir, folder, readmeFile)
 
-	before, err := os.ReadFile(readme)
+	before, err := os.ReadFile(readme) //nolint:gosec // a test folder.
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +180,7 @@ func TestRunKeepsTheOldFile(t *testing.T) {
 	writeFile(t, "in the way", dir, folder, readmeFile+".next", "file")
 	checkRun(t, statusError, dir)
 
-	after, err := os.ReadFile(readme)
+	after, err := os.ReadFile(readme) //nolint:gosec // a test folder.
 	if err != nil {
 		t.Fatal(err)
 	}
