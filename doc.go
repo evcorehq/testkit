@@ -11,6 +11,26 @@
 //   - [github.com/evcorehq/testkit/testlevels] checks that each test file
 //     belongs to one test level. The command cmd/testlevels runs it on a
 //     module.
+//   - [github.com/evcorehq/testkit/pkgreadme] writes the README.md of a
+//     package from its comments and its examples. The command cmd/pkgreadme
+//     runs it on every package of a module, and its flag -check fails when
+//     a README is out of date.
 //
-// The testing policy that these tools enforce is in docs/testing.md.
+// None of them belongs in a program: only test files and make targets use
+// them.
+//
+// # Use the checks in a Makefile
+//
+//	TESTKIT := github.com/evcorehq/testkit/cmd
+//
+//	check:
+//		go test -race -cover ./... | tee reports/test.txt
+//		go run $(TESTKIT)/coverfloor@latest -floor 90 reports/test.txt
+//		go run $(TESTKIT)/testlevels@latest .
+//		go run $(TESTKIT)/pkgreadme@latest -check .
+//
+// # Testing policy
+//
+// The testing policy that these tools enforce is
+// docs/testing.md in https://github.com/evcorehq/testkit.
 package testkit
