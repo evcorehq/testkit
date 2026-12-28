@@ -10,6 +10,20 @@
 //
 //	func TestMain(m *testing.M) { os.Exit(testdb.Run(m, migrate.Up)) }
 //
+// Each integration test then takes a database of its own:
+//
+//	func TestSaveStation(t *testing.T) {
+//		t.Parallel()
+//
+//		database := testdb.Pool(t)
+//		// Use database. It goes away when the test ends.
+//	}
+//
+// [Traced] also counts the statements, to prove that a call does not send one
+// query for each row.
+//
+// # Docker
+//
 // Without Docker, [Pool] skips the test. With TESTDB_REQUIRE_DOCKER=1 (set by
 // make test-integration and CI), [Run] fails instead.
 package testdb

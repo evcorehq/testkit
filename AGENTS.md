@@ -7,7 +7,8 @@ the tools you need, the commands to run and the rules of the project.
 ## What this repository is
 
 `testkit` provides the shared test tools of the EVCore repositories: the
-testdb PostgreSQL helper and the coverfloor and testlevels checks.
+testdb PostgreSQL helper, the coverfloor and testlevels checks, and the
+pkgreadme generator.
 
 Test tools shared by every EVCore Go repository belong here: the database
 helper for integration tests and the checks that enforce docs/testing.md.
@@ -69,9 +70,11 @@ the coverage floor `COVER_FLOOR`.
 | `make test-fuzz` | Each fuzz target for `FUZZ_TIME` (default 5s) |
 | `make test-bench` | Benchmarks, saved to `reports/bench.txt` |
 | `make test-scripts` | The bats tests of the shell scripts (`scripts/*.bats`) |
-| `make lint` | golangci-lint, go vet (also with `GOARCH=386`) and the test-levels check. It fails on any finding |
+| `make lint` | golangci-lint, go vet (also with `GOARCH=386`), the test-levels check and the package README check. It fails on any finding |
 | `make lint-levels` | The test-levels check alone (docs/testing.md section 4) |
 | `make lint-md` | markdownlint on every Markdown file. It fails on any finding |
+| `make readmes` | Write the README of each package inside the module from its Go comments and examples |
+| `make lint-readmes` | Check that those READMEs are up to date. `make lint` runs it too |
 | `make format` | Format the code |
 | `make api-diff` | Exported API changes compared with `origin/main` |
 | `make release-check` | Exported API changes since the latest release, and the suggested next version |
@@ -104,6 +107,9 @@ the coverage floor `COVER_FLOOR`.
 - **Definition of done.** A change updates the tests, examples, godoc,
   `doc.go`, README and a line under `Unreleased` in `CHANGELOG.md`, in the
   same pull request.
+- **Package READMEs.** `make readmes` writes the README of every package
+  below the module root. Change the package comment or the example, not the
+  README.
 - **Open points.** When the plan leaves a point open that changes an API,
   stored data or a certification result, write your reading as "Proposal"
   in the ADR or pull request. Do not settle it alone.

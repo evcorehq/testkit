@@ -6,7 +6,8 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 `testkit` provides the shared test tools of the EVCore repositories: the
-testdb PostgreSQL helper and the coverfloor and testlevels checks.
+testdb PostgreSQL helper, the coverfloor and testlevels checks, and the
+pkgreadme generator.
 
 > **Status:** in development, before v1.0.0. The API can change in any
 > commit. Other repositories pin this module by commit until v1.0.0.
@@ -23,6 +24,7 @@ the same way.
 | [`testdb`](testdb) | Gives each integration test its own PostgreSQL 19 database, cloned from a migrated template in one Testcontainers container per test binary |
 | [`coverfloor`](coverfloor), [`cmd/coverfloor`](cmd/coverfloor) | Holds each package to a minimum statement coverage, read from `go test -cover` output |
 | [`testlevels`](testlevels), [`cmd/testlevels`](cmd/testlevels) | Checks that each test file belongs to one test level (unit, functional, integration, end-to-end) |
+| [`pkgreadme`](pkgreadme), [`cmd/pkgreadme`](cmd/pkgreadme) | Writes the README of each package inside a module from its Go comments and its examples, and checks that it is up to date |
 
 It never runs in production code: only test files and `make` targets use it.
 
@@ -53,13 +55,23 @@ Then each integration test takes its own database:
 db := testdb.Pool(t)
 ```
 
-Run the two checks from a `Makefile`:
+Run the checks from a `Makefile`:
 
 ```sh
 go test -race -cover ./... | tee reports/test.txt
 go run github.com/evcorehq/testkit/cmd/coverfloor@latest -floor 90 -cmd-floor 50 reports/test.txt
 go run github.com/evcorehq/testkit/cmd/testlevels@latest .
+go run github.com/evcorehq/testkit/cmd/pkgreadme@latest -check .
 ```
+
+Write the README of every package inside the module, then commit them:
+
+```sh
+go run github.com/evcorehq/testkit/cmd/pkgreadme@latest .
+```
+
+It leaves the README of the module root alone, and every other README that a
+person wrote.
 
 ## Dependencies
 

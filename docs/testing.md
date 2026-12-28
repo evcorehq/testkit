@@ -218,9 +218,9 @@ CI runs the same commands. Run `make check` before pushing.
   the `Makefile` holds it.
 - Levels: unit, functional and integration. No end-to-end: testkit has no
   OCPP behaviour.
-- Functional tests: `cmd/coverfloor/main_functional_test.go` and
-  `cmd/testlevels/main_functional_test.go` build and run the commands on
-  files in a temporary folder.
+- Functional tests: the `main_functional_test.go` of each command runs it on
+  files in a temporary folder. `pkgreadme/pkgreadme_functional_test.go`
+  compares a whole README with `pkgreadme/testdata/station.md`.
 - Integration tests: `testdb/testdb_integration_test.go` starts PostgreSQL 19
   and proves that each test gets its own migrated database.
 - End-to-end tests: none here. `ocpp-conformance` runs the Octane stories

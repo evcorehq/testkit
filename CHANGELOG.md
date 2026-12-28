@@ -16,6 +16,14 @@ with the section names of Conventional Changelog. The project follows
   minimum statement coverage.
 - Add `testlevels` and `cmd/testlevels`, which check that each test file
   belongs to one test level.
+- Add `pkgreadme` and `cmd/pkgreadme`, which write the README of each package
+  inside a module from its Go comments and its examples. With `-check`, the
+  command fails when a README is missing or out of date.
+
+### Documentation
+
+- Every package inside the module has a README, and `coverfloor`,
+  `testlevels` and `pkgreadme` have runnable examples.
 
 ### Build System
 

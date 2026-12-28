@@ -21,6 +21,7 @@ COVER_SKIP ?= /internal/testutil(/|$$)|/scripts(/|$$)|/gen(/|$$)
 # where the other repositories run github.com/evcorehq/testkit at a version.
 COVERFLOOR ?= go run ./cmd/coverfloor
 TESTLEVELS ?= go run ./cmd/testlevels
+PKGREADME ?= go run ./cmd/pkgreadme
 # markdownlint-cli version for lint-md, the same as in CI.
 MARKDOWNLINT_VERSION ?= 0.45.0
 
@@ -36,7 +37,7 @@ build: ## Compile every package, and every command under ./cmd into bin/.
 ##@ Testing (docs/testing.md)
 test: test-coverage test-fuzz ## Every level but bench and e2e: the coverage run, then the fuzzers.
 
-check: lint test-unit test-functional test-integration test-scripts build ## Lint, unit, functional, integration and script tests, and build: what CI checks.
+check: lint lint-readmes test-unit test-functional test-integration test-scripts build ## Lint, unit, functional, integration and script tests, and build: what CI checks.
 
 test-unit: ## Unit tests only (*_test.go, -tags=unit). No Docker.
 	@echo -e "\n--- \033[1;32mUnit tests\033[0m ---"
@@ -106,16 +107,20 @@ release-check: ## List exported API changes since the latest release and suggest
 	@$(GORELEASE)
 
 ##@ Code Style and Static Analysis
-lint: ## Run golangci-lint (it includes staticcheck), go vet and the test-levels check. Fails on any finding.
+lint: ## Run golangci-lint (it includes staticcheck), go vet, the test-levels check and the package README check. Fails on any finding.
 	@mkdir -p reports
 	@golangci-lint --config golangci.yml run ./...; \
 	status=$$?; cat reports/golangci-lint.txt; exit $$status
 	@go vet ./...
 	@GOOS=linux GOARCH=386 go vet ./...
 	@$(TESTLEVELS) .
+	@$(PKGREADME) -check .
 
 lint-levels: ## Check that each test file belongs to one test level (docs/testing.md section 4).
 	@$(TESTLEVELS) .
+
+lint-readmes: ## Check that the README of each package matches its Go comments and examples.
+	@$(PKGREADME) -check .
 
 lint-md: ## Run markdownlint (MARKDOWNLINT_VERSION, needs npx) on every Markdown file. Fails on any finding.
 	@npx --yes markdownlint-cli@$(MARKDOWNLINT_VERSION) --config .markdownlint.json --ignore node_modules --ignore reports '**/*.md'
@@ -127,6 +132,9 @@ format: ## Format Go code to maintain consistent styling across the codebase.
 	@gofmt -w .
 
 ##@ Documentation
+readmes: ## Write the README of each package inside the module from its Go comments and examples.
+	@$(PKGREADME) .
+
 pkgsite: ## Start a local pkgsite server to browse Go documentation interactively.
 	@echo "Stopping any running pkgsite processes..."
 	@pkill pkgsite || true
@@ -134,4 +142,4 @@ pkgsite: ## Start a local pkgsite server to browse Go documentation interactivel
 	@nohup pkgsite -http=:8080 . > /dev/null 2>&1 &
 	@echo "pkgsite server started. Open http://localhost:8080/$(MODULE)"
 
-.PHONY: help build test check test-unit test-functional test-integration test-race test-coverage test-coverage-html test-example test-fuzz test-bench test-scripts api-diff release-check lint lint-levels lint-md format pkgsite
+.PHONY: help build test check test-unit test-functional test-integration test-race test-coverage test-coverage-html test-example test-fuzz test-bench test-scripts api-diff release-check lint lint-levels lint-readmes lint-md format readmes pkgsite

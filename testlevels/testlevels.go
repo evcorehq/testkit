@@ -11,7 +11,8 @@
 //
 // [Check] reports a file whose build constraint does not select it for its
 // level alone, a unit or functional file that imports testdb, and a unit
-// file that depends on anything outside pure code.
+// file that depends on anything outside pure code. The command
+// cmd/testlevels runs it on every test file of a module.
 package testlevels
 
 import (
@@ -32,11 +33,17 @@ type Level string
 
 // The test levels.
 const (
-	Unit        Level = "unit"
-	Functional  Level = "functional"
+	// Unit tests run pure code: no disk, no network, no process.
+	Unit Level = "unit"
+	// Functional tests run a package with test doubles, files or a local
+	// server.
+	Functional Level = "functional"
+	// Integration tests run on a real PostgreSQL, through testdb.
 	Integration Level = "integration"
-	EndToEnd    Level = "e2e"
-	Shared      Level = "shared"
+	// EndToEnd tests run whole programs. A plain go test leaves them out.
+	EndToEnd Level = "e2e"
+	// Shared is testmain_test.go, which belongs to every level.
+	Shared Level = "shared"
 )
 
 // TestdbImport is the import path of the integration database helper.

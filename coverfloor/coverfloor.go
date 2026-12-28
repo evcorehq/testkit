@@ -4,6 +4,11 @@
 // It reads the output of go test -cover (one line per package) and returns
 // every package below its floor. A package under a cmd directory has its
 // own, lower floor.
+//
+// [Parse] reads the output into one [Result] for each package. [Check]
+// compares the results with the [Floors] and returns a [Shortfall] for each
+// package that misses its floor. The command cmd/coverfloor does both, for a
+// Makefile or CI.
 package coverfloor
 
 import (
@@ -34,7 +39,9 @@ type Floors struct {
 
 // Result is the coverage of one package.
 type Result struct {
-	Package  string
+	// Package is the import path of the package.
+	Package string
+	// Coverage is the percentage of statements that the tests ran.
 	Coverage float64
 }
 
@@ -42,9 +49,12 @@ type Result struct {
 type Shortfall struct {
 	Result
 
+	// Floor is the percentage that the package had to reach.
 	Floor float64
 }
 
+// String returns the package with its coverage and its floor, as one line of
+// a report.
 func (s Shortfall) String() string {
 	return fmt.Sprintf(
 		"%s: coverage %.1f%%, floor %.0f%%",
