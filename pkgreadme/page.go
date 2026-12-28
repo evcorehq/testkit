@@ -136,7 +136,10 @@ func (p *page) example() {
 func (p *page) code(example *doc.Example) string {
 	_, isFile := example.Code.(*ast.File)
 	if isFile {
-		return strings.TrimSpace(p.format(example.Play))
+		// The build constraint of the test file is not part of the program.
+		_, program, _ := strings.Cut(p.format(example.Play), mainClause)
+
+		return strings.TrimSpace(mainClause + program)
 	}
 
 	text := p.format(&printer.CommentedNode{

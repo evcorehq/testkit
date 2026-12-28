@@ -54,6 +54,7 @@ const (
 	referenceSite = "https://pkg.go.dev"
 	// commandName is the package name of a command.
 	commandName = "main"
+	mainClause  = "package main\n"
 	testSuffix  = "_test.go"
 	goSuffix    = ".go"
 	slash       = "/"

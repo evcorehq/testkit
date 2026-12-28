@@ -213,7 +213,9 @@ func TestRenderWholeFileExample(t *testing.T) {
 
 	dir := t.TempDir()
 	write(t, dir, goFile, "// Package a helps.\npackage a\n")
-	write(t, dir, "example_test.go", `package a_test
+	write(t, dir, "example_test.go", `//go:build !unit
+
+package a_test
 
 import "fmt"
 
