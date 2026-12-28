@@ -130,26 +130,21 @@ func (p *page) example() {
 }
 
 // code returns the code of the example as pkg.go.dev shows it: the body of the
-// function without its indentation, or the whole program if the example needs
-// the other declarations of its file.
+// function without its indentation, or a whole program if the example needs
+// other declarations of its file.
 func (p *page) code(example *doc.Example) string {
 	file, isFile := example.Code.(*ast.File)
-	if isFile {
-		// Outside its package, an example is a program. Inside it, the names
-		// of the package have no import, so the file itself is the answer.
+	if isFile && !strings.HasSuffix(file.Name.Name, "_test") {
+		// Inside the package its names have no import, so the file itself is
+		// the answer, not a program.
 		shown := *file
 		shown.Comments = withoutOutput(file.Comments)
 
-		if example.Play != nil && strings.HasSuffix(file.Name.Name, "_test") {
-			shown = *example.Play
-		}
+		return p.program(&shown)
+	}
 
-		// The build constraint of the test file is not part of the program.
-		text := p.format(&shown)
-
-		start := packageClause.FindStringIndex(text)[first]
-
-		return strings.TrimSpace(text[start:])
+	if example.Play != nil && (isFile || hasDeclarations(example.Play)) {
+		return p.program(example.Play)
 	}
 
 	text := p.format(&printer.CommentedNode{
@@ -159,6 +154,14 @@ func (p *page) code(example *doc.Example) string {
 	text = strings.ReplaceAll(text, "\n\t", newline)
 
 	return strings.TrimSpace(text)
+}
+
+// program returns the code of a file without its build constraint.
+func (p *page) program(file *ast.File) string {
+	text := p.format(file)
+	start := packageClause.FindStringIndex(text)[first]
+
+	return strings.TrimSpace(text[start:])
 }
 
 // format prints a node as gofmt does, or returns "" if it cannot.

@@ -406,6 +406,40 @@ func ExampleNew() {
 	}
 }
 
+// An example that needs one declaration of a file with more examples is a
+// program too.
+func TestRenderExampleWithDeclaration(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	write(t, dir, goFile, source)
+	write(t, dir, exampleFile, `package a_test
+
+import "fmt"
+
+const station = "CS001"
+
+func Example() {
+	fmt.Println(station)
+	// Output: CS001
+}
+
+func Example_other() {
+	fmt.Println("other")
+	// Output: other
+}
+`)
+
+	got := render(t, dir, packagePath)
+	want := "```go\npackage main\n\nimport (\n    \"fmt\"\n)\n\n" +
+		"const station = \"CS001\"\n\n" +
+		"func main() {\n    fmt.Println(station)\n}\n```\n"
+
+	if !strings.Contains(got, want) {
+		t.Errorf(missing, got, want)
+	}
+}
+
 // An example inside its own package keeps the package clause, because its names
 // have no import.
 func TestRenderWholeFileExampleOfTheSamePackage(t *testing.T) {

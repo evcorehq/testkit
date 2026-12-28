@@ -3,6 +3,7 @@ package pkgreadme
 import (
 	"go/ast"
 	"go/doc"
+	"go/token"
 	"regexp"
 	"slices"
 	"strings"
@@ -54,6 +55,21 @@ func embeddedName(expr ast.Expr) string {
 	default:
 		return ""
 	}
+}
+
+// hasDeclarations reports whether a program declares more than its imports and
+// its main function.
+func hasDeclarations(program *ast.File) bool {
+	return slices.ContainsFunc(program.Decls, func(decl ast.Decl) bool {
+		switch decl := decl.(type) {
+		case *ast.GenDecl:
+			return decl.Tok != token.IMPORT
+		case *ast.FuncDecl:
+			return decl.Name.Name != commandName
+		default:
+			return false
+		}
+	})
 }
 
 // isFilledIn reports whether the name of a struct says that a caller fills it
