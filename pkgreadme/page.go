@@ -153,7 +153,7 @@ func (p *page) code(example *doc.Example) string {
 	text = strings.TrimSuffix(strings.TrimPrefix(text, "{"), "}")
 	text = strings.ReplaceAll(text, "\n\t", newline)
 
-	return strings.TrimSpace(text)
+	return strings.TrimSpace(withoutDirectives(text))
 }
 
 // program returns the code of a file without its build constraint.
@@ -161,7 +161,7 @@ func (p *page) program(file *ast.File) string {
 	text := p.format(file)
 	start := packageClause.FindStringIndex(text)[first]
 
-	return strings.TrimSpace(text[start:])
+	return strings.TrimSpace(withoutDirectives(text[start:]))
 }
 
 // format prints a node as gofmt does, or returns "" if it cannot.

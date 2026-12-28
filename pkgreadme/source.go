@@ -12,6 +12,14 @@ import (
 // packageClause matches the start of the code of a file.
 var packageClause = regexp.MustCompile(`(?m)^package `)
 
+// directive matches a note to the linter at the end of a line.
+var directive = regexp.MustCompile(`(?m)[ \t]*//nolint\b.*$`)
+
+// withoutDirectives returns code without what only a linter reads.
+func withoutDirectives(text string) string {
+	return directive.ReplaceAllString(text, "")
+}
+
 // outputComment matches the comment that holds the output of an example.
 var outputComment = regexp.MustCompile(`(?i)^\s*(unordered )?output:`)
 

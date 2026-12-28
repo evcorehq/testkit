@@ -420,7 +420,7 @@ import "fmt"
 const station = "CS001"
 
 func Example() {
-	fmt.Println(station)
+	fmt.Println(station) //nolint:forbidigo // it prints
 	// Output: CS001
 }
 
