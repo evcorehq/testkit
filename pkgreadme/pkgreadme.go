@@ -52,11 +52,12 @@ const notice = "_This file comes from the Go source: change the package " +
 	"comment or the example,\nthen run `make readmes`._"
 
 // noticeAtEnd matches the notice where Render writes it, with any command, so
-// a README that only quotes the notice stays as it is.
+// a README that only quotes the notice stays as it is. Blank lines that an editor
+// added at the end do not count.
 var noticeAtEnd = regexp.MustCompile(
 	"\n\n_This file comes from the Go source: change the package " +
 		"comment or the example,\nthen run `[^`\n]+`\\._\n" +
-		`(\n(\[[^\n]+\]: [^\s]+\n)+)?$`,
+		`(\n(\[[^\n]+\]: [^\s]+\n)+)?\s*$`,
 )
 
 const (

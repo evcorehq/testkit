@@ -304,7 +304,8 @@ func TestIsGeneratedByHand(t *testing.T) {
 	}
 }
 
-// The first README had the name of the program in its note.
+// The first README had the name of the program in its note, and an editor can
+// add blank lines at the end.
 func TestIsGeneratedWithAnotherCommand(t *testing.T) {
 	t.Parallel()
 
@@ -312,7 +313,7 @@ func TestIsGeneratedWithAnotherCommand(t *testing.T) {
 	write(t, dir, goFile, source)
 
 	old := strings.ReplaceAll(
-		render(t, dir, packagePath), "`make readmes`", "`pkgreadme`")
+		render(t, dir, packagePath), "`make readmes`", "`pkgreadme`") + "\n\n"
 	if !pkgreadme.IsGenerated([]byte(old)) {
 		t.Errorf("IsGenerated = false for\n%s", old)
 	}
