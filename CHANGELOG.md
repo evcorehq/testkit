@@ -8,6 +8,8 @@ with the section names of Conventional Changelog. The project follows
 
 ## [Unreleased]
 
+## [v0.1.1] - 2026-12-30
+
 ### Bug Fixes
 
 - `testdb.Run` fails when the migration of the template fails. Before, it took
