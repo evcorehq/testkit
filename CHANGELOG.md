@@ -8,6 +8,14 @@ with the section names of Conventional Changelog. The project follows
 
 ## [Unreleased]
 
+### Bug Fixes
+
+- `testdb.Run` fails when the migration of the template fails. Before, it took
+  each error of its start for a missing Docker, so a plain `go test` skipped all
+  database tests and passed.
+- `testlevels` checks a folder that is given by a symbolic link. Before, it
+  checked nothing and passed.
+
 ### Build System
 
 - `scripts/release.sh` stops when the Full tests workflow did not pass for the

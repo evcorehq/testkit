@@ -4,6 +4,9 @@ package testdb_test
 
 import (
 	"context"
+	"os"
+	"os/exec"
+	"strings"
 	"sync"
 	"testing"
 
@@ -115,5 +118,31 @@ func TestTraced_CountsStatements(t *testing.T) {
 	got := counter.Count()
 	if got != inserts {
 		t.Fatalf("Count = %d; want 3", got)
+	}
+}
+
+// A migration that fails is a bug, not a missing Docker: the test binary fails
+// also when Docker is not required.
+func TestRun_FailsOnABrokenMigration(t *testing.T) {
+	t.Parallel()
+
+	binary, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	//nolint:gosec // The command is this test binary.
+	command := exec.CommandContext(
+		t.Context(), binary, "-test.run=^TestPool_IsolatesTests$",
+	)
+
+	command.Env = append(os.Environ(),
+		brokenEnv+"=1", testdb.RequireDockerEnv+"=",
+	)
+
+	output, err := command.CombinedOutput()
+	if err == nil || !strings.Contains(string(output), "migrate template") {
+		t.Errorf("error %v and output %q, want a failure that names the "+
+			"migration", err, output)
 	}
 }

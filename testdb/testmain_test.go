@@ -10,9 +10,17 @@ import (
 	"github.com/evcorehq/testkit/testdb"
 )
 
+// brokenEnv makes the migration of this test binary fail.
+const brokenEnv = "TESTDB_TEST_BROKEN_MIGRATION"
+
 func TestMain(m *testing.M) {
-	os.Exit(testdb.Run(m, func(ctx context.Context, db *sql.DB) error {
-		_, err := db.ExecContext(ctx, "CREATE TABLE thing (id int PRIMARY KEY)")
+	os.Exit(testdb.Run(m, func(ctx context.Context, database *sql.DB) error {
+		statement := "CREATE TABLE thing (id int PRIMARY KEY)"
+		if os.Getenv(brokenEnv) != "" {
+			statement = "CREATE TABEL thing"
+		}
+
+		_, err := database.ExecContext(ctx, statement)
 		if err != nil {
 			return fmt.Errorf("create table: %w", err)
 		}
