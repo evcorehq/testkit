@@ -126,6 +126,9 @@ func TestTraced_CountsStatements(t *testing.T) {
 func TestRun_FailsOnABrokenMigration(t *testing.T) {
 	t.Parallel()
 
+	// Without Docker no migration runs: Pool then skips this test.
+	testdb.Pool(t)
+
 	binary, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
