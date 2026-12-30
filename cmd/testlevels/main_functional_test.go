@@ -16,6 +16,7 @@ const (
 	unitFile  = "a_test.go"
 	unitClean = "//go:build !functional && !integration\n\npackage a\n"
 	broken    = "package broken\n"
+	wantedFix = "fix its //go:build line"
 )
 
 type runCase struct {
@@ -54,13 +55,26 @@ func TestRun(t *testing.T) {
 	invalid := t.TempDir()
 	writeFile(t, filepath.Join(invalid, unitFile), "package\n")
 
+	link := filepath.Join(t.TempDir(), "link")
+
+	err := os.Symlink(dirty, link)
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	cases := []runCase{
 		{"clean", []string{clean}, statusPass, ""},
 		{
 			"problems",
 			[]string{dirty},
 			statusProblems,
-			"fix its //go:build line",
+			wantedFix,
+		},
+		{
+			"symbolic link to problems",
+			[]string{link},
+			statusProblems,
+			wantedFix,
 		},
 		{"invalid go", []string{invalid}, statusError, ""},
 		{

@@ -24,8 +24,9 @@
 //
 // # Docker
 //
-// Without Docker, [Pool] skips the test. With TESTDB_REQUIRE_DOCKER=1 (set by
-// make test-integration and CI), [Run] fails instead.
+// When the container does not start, [Pool] skips the test. With
+// TESTDB_REQUIRE_DOCKER=1 (set by make test-integration and CI), [Run] fails
+// instead. A migration that fails is never a reason to skip: [Run] fails.
 package testdb
 
 import (
@@ -86,6 +87,10 @@ const (
 // container; it does so when it finds no Docker host.
 var errStartPanicked = errors.New("testcontainers panicked")
 
+// errNoContainer reports that the container did not start. It is the only
+// reason to skip the tests.
+var errNoContainer = errors.New("no Docker")
+
 // runState is what Run leaves for Pool: the admin connection of the
 // container, or the reason to skip.
 type runState struct {
@@ -115,7 +120,8 @@ func Run(m *testing.M, migrate MigrateFunc) int {
 
 	container, err := start(ctx, migrate)
 	if err != nil {
-		if os.Getenv(RequireDockerEnv) == requireDocker {
+		if !errors.Is(err, errNoContainer) ||
+			os.Getenv(RequireDockerEnv) == requireDocker {
 			_, _ = fmt.Fprintln(os.Stderr, "testdb:", err)
 
 			return exitFailed
@@ -123,7 +129,7 @@ func Run(m *testing.M, migrate MigrateFunc) int {
 
 		state.mu.Lock()
 		state.started = true
-		state.skip = "testdb: no Docker: " + err.Error()
+		state.skip = "testdb: " + err.Error()
 		state.mu.Unlock()
 
 		return m.Run()
@@ -162,11 +168,11 @@ func start(
 		)
 	})
 	if panicErr != nil {
-		return nil, panicErr
+		return nil, fmt.Errorf("%w: %w", errNoContainer, panicErr)
 	}
 
 	if err != nil {
-		return nil, fmt.Errorf("start container: %w", err)
+		return nil, fmt.Errorf("%w: start container: %w", errNoContainer, err)
 	}
 
 	err = prepare(ctx, container, migrate)

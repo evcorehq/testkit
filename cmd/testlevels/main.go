@@ -68,16 +68,22 @@ func run(dirs []string, stdout, stderr io.Writer) int {
 func checkDir(dir string, stdout io.Writer) (int, error) {
 	found := none
 
+	// WalkDir does not follow a root that is a symbolic link.
+	root, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return found, fmt.Errorf("read folder: %w", err)
+	}
+
 	//nolint:gosec // the caller names the folder to check.
-	err := filepath.WalkDir(
-		dir,
+	err = filepath.WalkDir(
+		root,
 		func(path string, entry fs.DirEntry, err error) error {
 			if err != nil {
 				return err
 			}
 
 			if entry.IsDir() {
-				return skipDir(dir, path, entry.Name())
+				return skipDir(root, path, entry.Name())
 			}
 
 			count, err := checkFile(path, stdout)
