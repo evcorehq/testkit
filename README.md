@@ -21,7 +21,7 @@ the same way.
 
 | Package | What it does |
 | --- | --- |
-| [`testdb`](testdb) | Gives each integration test its own PostgreSQL 19 database, cloned from a migrated template in one Testcontainers container per test binary |
+| [`testdb`](testdb) | Gives each integration test its own PostgreSQL 16 database, cloned from a migrated template in one Testcontainers container per test binary |
 | [`coverfloor`](coverfloor), [`cmd/coverfloor`](cmd/coverfloor) | Holds each package to a minimum statement coverage, read from `go test -cover` output |
 | [`testlevels`](testlevels), [`cmd/testlevels`](cmd/testlevels) | Checks that each test file belongs to one test level (unit, functional, integration, end-to-end) |
 | [`pkgreadme`](pkgreadme), [`cmd/pkgreadme`](cmd/pkgreadme) | Writes the README of each package inside a module from its Go comments and its examples, and checks that it is up to date |
@@ -81,7 +81,7 @@ modules:
 | Module | Why |
 | --- | --- |
 | [`github.com/jackc/pgx/v5`](https://github.com/jackc/pgx) | PostgreSQL driver of `testdb` |
-| [`github.com/testcontainers/testcontainers-go`](https://github.com/testcontainers/testcontainers-go) | Starts the PostgreSQL 19 container of `testdb` |
+| [`github.com/testcontainers/testcontainers-go`](https://github.com/testcontainers/testcontainers-go) | Starts the PostgreSQL 16 container of `testdb` |
 
 ## Documentation
 

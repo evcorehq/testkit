@@ -41,7 +41,7 @@ reading the spec.
   [golines](https://github.com/segmentio/golines) and
   [ripgrep](https://github.com/BurntSushi/ripgrep) (`rg`).
 - For `make test-integration` and `make test-coverage`: Docker. The
-  integration tests start PostgreSQL 19 with Testcontainers
+  integration tests start PostgreSQL 16 with Testcontainers
   (docs/testing.md section 5).
 - For `make test-scripts` and `make check`:
   [bats](https://github.com/bats-core/bats-core) 1.13.0, the version CI
@@ -62,7 +62,7 @@ the coverage floor `COVER_FLOOR`.
 | `make check` | Lint, unit, functional, integration and script tests, and build: what CI checks |
 | `make test-unit` | Unit tests only (`*_test.go`, `-tags=unit`) |
 | `make test-functional` | Functional tests only (`*_functional_test.go`, `-tags=functional`) |
-| `make test-integration` | Integration tests only (`*_integration_test.go`, `-tags=integration`), on PostgreSQL 19 in Docker |
+| `make test-integration` | Integration tests only (`*_integration_test.go`, `-tags=integration`), on PostgreSQL 16 in Docker |
 | `make test-race` | Every level with the race detector |
 | `make test-coverage` | Every level under `-race`, each package held to its floor (`COVER_FLOOR` in the `Makefile`; `cmd/*` 50%) |
 | `make test-coverage-html` | The coverage report, in `reports/coverage.html` |

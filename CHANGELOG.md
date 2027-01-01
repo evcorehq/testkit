@@ -8,6 +8,11 @@ with the section names of Conventional Changelog. The project follows
 
 ## [Unreleased]
 
+### ⚠ BREAKING CHANGES
+
+- `testdb` starts PostgreSQL 16, not 19. That is the oldest version that EVCore
+  supports, so a test fails when the code needs a later one.
+
 ### Build System
 
 - CI keeps the Go modules and the compiled code between runs, and skips its jobs

@@ -3,7 +3,7 @@
 // The root package has no code. The tools are in sub-packages:
 //
 //   - [github.com/evcorehq/testkit/testdb] gives each integration test its
-//     own PostgreSQL 19 database, cloned from a migrated template in a
+//     own PostgreSQL 16 database, cloned from a migrated template in a
 //     Testcontainers container.
 //   - [github.com/evcorehq/testkit/coverfloor] holds each package to a
 //     minimum statement coverage. The command cmd/coverfloor runs it on the
