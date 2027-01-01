@@ -8,6 +8,8 @@ with the section names of Conventional Changelog. The project follows
 
 ## [Unreleased]
 
+## [v0.2.0] - 2027-01-01
+
 ### ⚠ BREAKING CHANGES
 
 - `testdb` starts PostgreSQL 16, not 19. That is the oldest version that EVCore
