@@ -49,8 +49,9 @@ import (
 )
 
 // Image is the PostgreSQL image every integration test runs on. It is the
-// one place that names the version.
-const Image = "postgres:19"
+// one place that names the version: the oldest one that EVCore supports, so a
+// test fails when the code needs a later one.
+const Image = "postgres:16"
 
 // RequireDockerEnv is the environment variable that turns a missing Docker
 // into a failure.
